@@ -66,22 +66,31 @@ class TrainingAiTab(QWidget):
 
     def set_expert(self, enabled):
         self.expert = enabled
-        self.training_method.setVisible(enabled)
+        if enabled and self.training_method.count() == 2:
+            self.training_method.addItem("Manual samples + SAM2 (.h5)")
+        elif not enabled and self.training_method.count() == 3:
+            if self.training_method.currentIndex() == 2:
+                self.training_method.setCurrentIndex(1)
+            self.training_method.removeItem(2)
         self.update_method()
 
     def update_method(self):
-        neural = self.expert and self.training_method.currentIndex() == 1
-        self.review_group.setVisible(not neural)
-        self.continue_group.setVisible(not neural)
-        self.review_group.setTitle("Review photos" if self.expert else "Colour model (.flake.json)")
+        self.neural = self.training_method.currentIndex() == 1
+        manual = self.expert and self.training_method.currentIndex() == 2
+        self.review_group.setVisible(not manual)
+        self.continue_group.setVisible(not manual)
+        self.review_note.setText(
+            "Confirm the flake, then a background patch. The network learns the difference."
+            if self.neural else
+            "Confirm flakes at one magnification. The model learns their colours.")
         for control in (self.workspace_group, self.samples_group, self.data_settings_group,
                         self.training_settings_group, self.train_btn, self.save_model_btn):
-            control.setVisible(neural)
+            control.setVisible(manual)
         self.training_scroll_area.verticalScrollBar().setValue(0)
-        if neural:
+        if manual:
             self._set_status("Choose a workspace. Training saves a new .h5 file in its models folder.")
         elif self.expert:
-            self._set_status("Colour models save in the models folder beside your review.")
+            self._set_status("New models save in the models folder beside your review.")
         else:
             self._set_status("Models save in Flake Searcher → models in your home folder.")
         self.training_status.setToolTip("" if self.expert else str(library_root() / "models"))

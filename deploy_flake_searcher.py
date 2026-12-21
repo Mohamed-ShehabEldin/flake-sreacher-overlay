@@ -643,8 +643,8 @@ def interactive_menu(*, conda_hint: Path | str | None = None) -> None:
     while True:
         print(
             "\nFlake Searcher Overlay\n"
-            "1. Create/update the full Conda environment (recommended)\n"
-            "2. Create/update the microscope runtime Conda environment only\n"
+            "1. Full setup with manual sample collection and SAM2\n"
+            "2. Runtime with guided colour and neural training (recommended)\n"
             "3. Verify the installation\n"
             "4. Launch Flake Searcher Overlay in its Conda environment\n"
             "5. Exit"

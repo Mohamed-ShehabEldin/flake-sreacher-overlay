@@ -1,6 +1,6 @@
 # Local review and training
 
-The **runtime** installation includes the review window and colour detector.
+The **runtime** installation supports both guided training methods.
 After setup, review, training and inference work offline without any provider,
 account or API key. Files stay on this computer unless you copy them elsewhere.
 
@@ -11,7 +11,7 @@ Open **Find** and choose a model by material, objective and version. Use
 can skip the Stage tab entirely when working with image files.
 
 - `.flake.json` is a portable Flake Searcher colour detector.
-- `.h5` is a neural network from the original workflow. Load trusted files only.
+- `.h5` is a compatible Keras neural network. Load trusted files only.
 - `.review.json` saves decisions for **Train**. It is not a detector.
 
 The dropdown reads local files only. It checks `Flake Searcher/models` in
@@ -51,12 +51,61 @@ sender before using a third-party model.
 See the [starter model notes and checks](../models/starters/README.md) for
 sample counts, calibration limits and possible overlap between targets.
 
+## How the suggestions adapt
+
+Start **Train** with photos of one target at one objective. Only photos directly
+inside the selected folder are included. The first points favour coherent
+contrast patches near the centre. Move the white point in either view before
+confirming. The outline is approximate.
+
+After two confirmed flakes on different photos with enough contrast, the
+app looks across each pending photo as you open it. It compares the signed
+RGB difference between the flake and the surrounding substrate with the
+confirmed examples in this review. It favours points inside a coherent region
+and uses the original position to choose between similar candidates. Rejected
+colours veto matches. If there is no match, check the original suggestion
+or skip the photo. The target name does not tell the app what a material looks
+like. Contrast alone cannot verify thickness, shape, size or suitability.
+
+**Adapt suggestions** is on by default. Turn it off to see the original point.
+Moving a point manually takes priority. Confirming a correction or clearing a
+label changes future suggestions. Earlier decisions remain as you saved them.
+Reopening a review rebuilds the suggestions from its stored decisions.
+Unconfirmed points and skipped targets never become positive examples.
+No suggestions train, save or replace an active detector automatically.
+
+## Guided neural network (.h5)
+
+1. In **Train**, choose **Neural network (.h5)**. Start a new review or
+   reopen a colour review. You can use the same labels for both methods.
+2. Select the target, then **Confirm flake**. The green ring marks it.
+3. Check the proposed white background point. Move it onto bare substrate or
+   another known non-target and choose **Confirm non-target**. Gold rings
+   show saved negatives. **Skip background** preserves the confirmed flake.
+   **Mark non-target** can also record a misleading patch directly.
+4. Choose **Train and save .h5**. The network requires both classes. Include
+   several representative photos and distractors. One positive and one
+   negative are enough to start a trial but provide little evidence of
+   generalisation. Save separate photos for testing.
+5. The app reloads the new model to verify that its outputs survive saving.
+   Choose **Use in Find** to try it, then check known targets and blank
+   photos under the same conditions. The default destination is the
+   **Flake Searcher/models** folder in your home directory.
+
+Guided training uses the runtime installation. It takes pixels close in
+colour to each confirmed point within a 5 × 5 patch, balances positive and
+negative samples, and trains the original dense network with an input
+normalization layer. The six inputs remain the per-channel background mode
+and the pixel RGB divided by 255. Neighbouring pixels are correlated, so
+this process does not report pixel-level test accuracy. The guided method
+requires no SAM2 checkpoint or separate data collection.
+
 ## Example · Few-layer graphene
 
 1. Collect independently verified examples at one magnification and under
    comparable lighting. A monolayer or gate label alone does not identify
    few-layer examples. Reserve images from different samples for testing.
-2. In **Train → Choose training photos**, pick the folder containing those
+2. In **Train → Colour model (.flake.json) → Choose training photos**, pick the folder containing those
    image files. Subfolders are not scanned. Name the target, for example
    `Few-layer graphene 5×`. Include the microscope name if you use more than one.
 3. Check the suggested flake in both views. Click inside a better flake if
@@ -71,7 +120,7 @@ sample counts, calibration limits and possible overlap between targets.
    to keep your current detector. Check the reserved photos. Matches are
    candidates for inspection. A colour match cannot verify layer count.
 
-**Continue a review** lists saved work. **Open review (.review.json)** resumes a review
+**Resume a saved review** lists saved work. **Open review (.review.json)** resumes a review
 from another folder. Each decision is saved immediately. Moving the marker
 alone does not save a label. Changes require explicit retraining.
 
@@ -81,15 +130,15 @@ Enable **Expert** and select **Colour model (.flake.json)**. You can choose
 a separate output folder for new work. Expert versions are saved in
 `models` beside their review. Keep outputs outside the source images.
 
-- **Reject this patch** adds a negative colour example and stays on the
+- **Mark non-target** adds a negative colour example and stays on the
   photo for correction. Reject only known distractors. A different confirmed
   patch is retained. Skipping a photo retains its explicit rejections.
 - **Refresh folder** adds new photos. Byte-identical files count once.
   Changed or missing originals require investigation.
 - **Suggest for pending** searches unreviewed frames with a specific local
   model and proposes an interior point in the largest surviving region at
-  grid 5. Without a match the existing suggestion remains. Initial suggestions
-  favour central contrast patches.
+  grid 5. Without a match the existing suggestion remains. Using this command turns off adaptive
+  suggestions for the current session so you can inspect the selected model.
 - **Compare methods** holds out one confirmed image at a time. A largest-region
   hit means the largest region includes the grid cell at the chosen point.
   This uses grid ratio 5 and no size filter. A minimum of two confirmed
@@ -141,7 +190,7 @@ to the original TensorFlow detector.
 
 ## Manual neural network training
 
-Use the full installation and select **Expert → Train → Neural network (.h5)**.
+Use the full installation and select **Expert → Train → Manual samples + SAM2 (.h5)**.
 This is a separate workflow. You do not need to complete the colour review first.
 
 1. Choose a save directory. The application creates `datapoints/` there and
@@ -161,7 +210,7 @@ Defaults remain unchanged: 1024 maximum display width, 128 SAM2 grid samples,
 Training and SAM2 modules are imported only when their operations are invoked.
 Opening the application or using stage/capture controls does not load
 TensorFlow, PyTorch, scikit-learn, or SAM2. TensorFlow is loaded when an HDF5 detector
-model is selected or manual training begins. PyTorch/SAM2 load only for invalid
+model is selected or neural training begins. PyTorch/SAM2 load only for invalid
 data collection.
 
 Training outputs and collected data remain in the user-selected directory. The

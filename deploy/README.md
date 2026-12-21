@@ -21,7 +21,7 @@ On Windows double-click **Choose version.cmd**. For other systems, run `python l
 | `python launcher.py --latest` | Switch to the latest stable release |
 | `python launcher.py --latest --preview` | Check the latest package listing without installing |
 | `python launcher.py --install-only` | Set up the app without launching |
-| `python launcher.py --full` | Add SAM2 and neural network training to the selected environment, about 10 GB total |
+| `python launcher.py --full` | Add SAM2 and manual sample collection to the selected environment, about 10 GB total |
 | `python launcher.py --repair` | Run setup and verification again for the selected environment |
 
 ## Troubleshooting

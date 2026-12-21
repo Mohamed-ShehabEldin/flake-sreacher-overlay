@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
 
 from .local_detector import LocalDetector, version_name
 from .library import library_root, display_name
+from .training.suggestions import examples, suggest_flake, suggest_background
 from .training.review import (
     check_destination, compare, fit, make_review, outline, read_record,
     sample, save_model, save_review, short_name, suggest_pending, verify_samples,
@@ -72,9 +73,9 @@ class ImageView(QWidget):
         self.setCursor(Qt.CrossCursor)
         self.image = None
 
-    def display(self, image, rect, xy, points):
+    def display(self, image, rect, xy, points, labels):
         self.image, self.source = image, rect
-        self.xy, self.points = xy, points
+        self.xy, self.points, self.labels = xy, points, labels
         self.update()
 
     def viewport(self):
@@ -90,13 +91,18 @@ class ImageView(QWidget):
         frame = self.viewport()
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
         painter.drawImage(frame, self.image, self.source)
-        if self.xy is None:
-            return
         scale = frame.width()/self.source.width()
         painter.setClipRect(frame)
         painter.translate(frame.topLeft() - self.source.topLeft()*scale)
         painter.scale(scale, scale)
         painter.setRenderHint(QPainter.Antialiasing)
+        for point, colour in self.labels:
+            painter.setPen(QPen(Qt.black, 4/scale))
+            painter.drawEllipse(QPointF(*point), 7/scale, 7/scale)
+            painter.setPen(QPen(QColor(colour), 2.5/scale))
+            painter.drawEllipse(QPointF(*point), 7/scale, 7/scale)
+        if self.xy is None:
+            return
         for color, width in ((Qt.black, 3.5), (Qt.white, 1.6)):
             painter.setPen(QPen(color, width/scale))
             if self.points:
@@ -160,7 +166,7 @@ def open_review(parent, create, name=None):
                 project = run_job(parent, "Verifying photos…",
                                   lambda progress: make_review(source, project["target"], project, progress))
                 save_review(path, project)
-        review = ReviewDialog(path, project, parent, expert=parent.expert)
+        review = ReviewDialog(path, project, parent, expert=parent.expert, neural=parent.neural)
         review.exec_()
         review.deleteLater()
         return review.selected_model
@@ -171,17 +177,41 @@ def open_review(parent, create, name=None):
 
 
 class ReviewDialog(QDialog):
-    def __init__(self, path, project, parent=None, expert=False):
+    def __init__(self, path, project, parent=None, expert=False, neural=False):
         super().__init__(parent)
         self.path, self.project = Path(path), project
-        self.expert = expert
+        self.expert, self.neural = expert, neural
         self.saved_model = self.selected_model = None
         check_destination(self.path.parent, project["source"])
         self.setWindowTitle("Review · " + display_name(path))
-        self.resize(1010, 650)
+        self.resize(1040, 690)
+        self.setStyleSheet("""
+            QDialog { background: #f4f7f9; }
+            QLabel, QCheckBox { color: #243947; }
+            QLabel#guidance { background: #e0eff7; color: #104b68; padding: 9px; border-radius: 5px; }
+            QLabel#reviewTitle { font-size: 18px; font-weight: 600; }
+            QPushButton { color: #243947; background: white; border: 1px solid #baccd6;
+                          border-radius: 5px; padding: 7px 11px; }
+            QPushButton:hover { background: #e6f1f6; }
+            QPushButton:disabled { color: #728390; background: #e5ebef; border-color: #d7e1e7; }
+            QPushButton#confirm:enabled { background: #076957; color: white; border-color: #076957; }
+            QPushButton#train:enabled { background: #135d84; color: white; border-color: #135d84; }
+            QComboBox { background: white; color: #243947; padding: 5px; }
+        """)
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(12)
+        title = QHBoxLayout()
+        root.addLayout(title)
+        heading = QLabel("Neural network · .h5" if neural else "Colour model · .flake.json")
+        heading.setObjectName("reviewTitle")
+        title.addWidget(heading)
+        title.addStretch()
+        self.adapt = QCheckBox("Adapt suggestions")
+        self.adapt.setToolTip("Use confirmed colours relative to the substrate in this review only.")
+        self.adapt.setChecked(True)
+        self.adapt.toggled.connect(self.refresh_suggestion)
+        title.addWidget(self.adapt)
         nav = QHBoxLayout()
         root.addLayout(nav)
         self.files = QComboBox()
@@ -193,10 +223,10 @@ class ReviewDialog(QDialog):
         nav.addWidget(self.counter)
         if expert:
             nav.addWidget(button("Refresh folder", self.refresh_folder))
-        note = QLabel("Select the intended flake in either view to correct the suggestion. "
-                      "Confirm its identity only. The outline is approximate.")
-        note.setWordWrap(True)
-        root.addWidget(note)
+        self.note = QLabel()
+        self.note.setObjectName("guidance")
+        self.note.setWordWrap(True)
+        root.addWidget(self.note)
         views = QHBoxLayout()
         root.addLayout(views, 1)
         self.field, self.detail = ImageView(), ImageView()
@@ -205,7 +235,8 @@ class ReviewDialog(QDialog):
             view.selected.connect(self.select)
         options = QHBoxLayout()
         root.addLayout(options)
-        self.marks = QCheckBox("Outline and sample point")
+        self.marks = QCheckBox("Show markers and outline")
+        self.marks.setToolTip("White is the selected point. Green marks saved flakes and gold marks non-targets.")
         self.marks.setChecked(True)
         self.marks.toggled.connect(self.render)
         options.addWidget(self.marks)
@@ -215,12 +246,14 @@ class ReviewDialog(QDialog):
         options.addWidget(self.colors)
         actions = QHBoxLayout()
         root.addLayout(actions)
-        self.yes = button("Confirm flake", lambda: self.decide("yes"))
-        self.yes.setStyleSheet("background:#086759;color:white;padding:7px 14px;border-radius:4px")
+        self.yes = button("Confirm flake", self.confirm)
+        self.yes.setObjectName("confirm")
         actions.addWidget(self.yes)
-        if expert:
-            actions.addWidget(button("Reject this patch", lambda: self.decide("no")))
-        actions.addWidget(button("Skip photo", lambda: self.decide("unsure")))
+        if expert or neural:
+            self.reject = button("Mark non-target", lambda: self.decide("no"))
+            actions.addWidget(self.reject)
+        self.skip = button("Skip photo", self.skip_step)
+        actions.addWidget(self.skip)
         actions.addWidget(button("Clear photo labels", self.clear_labels))
         actions.addStretch()
         self.status = QLabel()
@@ -229,16 +262,20 @@ class ReviewDialog(QDialog):
         root.addLayout(tools)
         if expert:
             tools.addWidget(button("Suggest for pending…", self.suggest))
-            tools.addWidget(button("Compare methods", self.compare_methods))
+            if not neural:
+                tools.addWidget(button("Compare methods", self.compare_methods))
         self.train_button = button("Train new version…" if expert else "Train and save", self.train)
+        if neural:
+            self.train_button.setText("Train and save .h5")
+        self.train_button.setObjectName("train")
         tools.addWidget(self.train_button)
         self.use_button = button("Use in Find", self.use_saved)
         self.use_button.hide()
         tools.addWidget(self.use_button)
         tools.addStretch()
         tools.addWidget(button("Close", self.accept))
-        self.info = QLabel("Confirm at least one flake, then train and save. "
-                           "Each run creates a separate model.")
+        self.info = QLabel("Confirm a flake and a non-target patch to train. Each run saves a new model."
+                           if neural else "Confirm at least one flake to train. Each run saves a new model.")
         self.info.setWordWrap(True)
         self.info.setTextFormat(Qt.PlainText)
         self.info.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -250,7 +287,12 @@ class ReviewDialog(QDialog):
         self.rows = self.project["images"]
         self.files.clear()
         self.files.addItems([r["name"] for r in self.rows])
-        self.load(next((i for i, r in enumerate(self.rows) if r["decision"] == "pending"), 0))
+        self.load(next((i for i, r in enumerate(self.rows) if self.needs_review(r)), 0))
+
+    def needs_review(self, row):
+        return row["decision"] == "pending" or (
+            self.neural and row["decision"] == "yes" and not row["rejected"]
+            and not row.get("background_skipped"))
 
     def use_saved(self):
         self.selected_model = self.saved_model
@@ -264,7 +306,21 @@ class ReviewDialog(QDialog):
         self.files.setCurrentIndex(index)
         h, w = bgr.shape[:2]
         self.image = QImage(bgr.data, w, h, bgr.strides[0], QImage.Format_BGR888)
-        self.xy = record["xy"]
+        self.manual = False
+        self.background = self.neural and record["decision"] == "yes" and self.needs_review(record)
+        self.refresh_suggestion()
+
+    def refresh_suggestion(self):
+        if not self.manual:
+            self.xy = self.row["xy"]
+            self.suggested = False
+            if self.background:
+                self.xy = suggest_background(self.bgr, self.row)
+            elif self.adapt.isChecked() and self.row["decision"] == "pending":
+                point = suggest_flake(self.project, self.row, self.bgr)
+                if point is not None:
+                    self.xy = point
+                    self.suggested = True
         self.render()
 
     def go(self, index):
@@ -276,25 +332,92 @@ class ReviewDialog(QDialog):
 
     def select(self, xy):
         self.xy = xy
+        self.manual = True
         self.render()
 
     def render(self):
         h, w = self.bgr.shape[:2]
-        points = outline(self.bgr, self.xy, self.row["bg"]) if self.marks.isChecked() else []
         xy = self.xy if self.marks.isChecked() else None
-        self.field.display(self.image, QRectF(0, 0, w, h), xy, points)
+        points = outline(self.bgr, xy, self.row["bg"]) if xy and not self.background else []
+        saved = []
+        if self.marks.isChecked():
+            if self.row["decision"] == "yes":
+                saved.append((self.row["xy"], "#3bffc0"))
+            saved.extend((p["xy"], "#ffbc40") for p in self.row["rejected"] if "xy" in p)
+        self.field.display(self.image, QRectF(0, 0, w, h), xy, points, saved)
         size = max(1, min(w, h)//5)
-        x, y = self.xy
+        x, y = self.xy or self.row["xy"]
         detail = QRectF(max(0, min(w-size, x-size//2)), max(0, min(h-size, y-size//2)), size, size)
-        self.detail.display(self.image, detail, xy, points)
-        self.colors.setText(f"Patch RGB {sample(self.bgr, self.xy)}    Border RGB {self.row['bg']}")
-        state = self.row["decision"] if self.xy == self.row["xy"] else "unconfirmed"
-        labels = {"yes": "Confirmed", "no": "Rejected", "unsure": "Skipped",
-                  "pending": "Awaiting review", "unconfirmed": "Confirm this change"}
-        self.status.setText(labels[state] + (f" · {len(self.row['rejected'])} rejected" if self.expert else ""))
+        self.detail.display(self.image, detail, xy, points, saved)
+        rgb = sample(self.bgr, self.xy) if self.xy else "—"
+        self.colors.setText(f"Patch RGB {rgb}    Border RGB {self.row['bg']}")
         yes = sum(r["decision"] == "yes" for r in self.rows)
-        self.train_button.setEnabled(yes > 0 and state != "unconfirmed")
-        self.counter.setText(f"{self.index+1} / {len(self.rows)}  ·  {yes} confirmed")
+        negatives = sum(len(r["rejected"]) for r in self.rows)
+        count = len(examples(self.project))
+        state = self.row["decision"]
+        labels = {"yes": "Confirmed", "no": "Non-target saved", "unsure": "Skipped",
+                  "pending": "Awaiting review"}
+        changed = self.manual and self.xy != self.row["xy"]
+        self.yes.setText("Confirm non-target" if self.background else "Confirm flake")
+        self.yes.setEnabled(bool(self.xy) and (not self.background or self.xy != self.row["xy"]))
+        self.skip.setText("Skip background" if self.background else "Skip photo")
+        if self.expert or self.neural:
+            self.reject.setVisible(not self.background)
+            self.reject.setEnabled(self.row["decision"] != "yes" or changed)
+        if self.background:
+            hint = "Step 2 of 2 · Green marks your flake. Move the white point to bare substrate if needed."
+            if not self.xy:
+                hint = "Step 2 of 2 · Click a background point. No clear patch was found."
+            status = "Flake saved"
+        else:
+            prefix = "Step 1 of 2 · " if self.neural else ""
+            hint = prefix + "Click inside the target flake to move the point. The outline is approximate."
+            status = "Confirm this change" if changed else labels[state]
+            if state == "yes" and not changed and self.neural:
+                hint = "Green marks the confirmed flake. Gold marks non-targets. Click to select another point."
+            if state == "pending" and self.adapt.isChecked() and not self.manual:
+                if count < 2:
+                    status = f"{count} / 2 examples to adapt"
+                elif self.suggested:
+                    status = f"Suggested from {count} flakes"
+                else:
+                    status = "No close match"
+                    hint = prefix + "Check the original suggestion. Click the intended flake or skip this photo."
+        if self.neural and state == "yes" and not self.background and not negatives:
+            hint = "Select a background patch and choose Mark non-target to provide a contrasting example."
+        self.note.setText(hint)
+        self.status.setText(status)
+        ready = yes > 0 and (not self.neural or negatives > 0)
+        self.train_button.setEnabled(ready and not changed and not self.background)
+        self.counter.setText(f"{self.index+1} / {len(self.rows)}  ·  Confirmed {yes}"
+                             + (f"  ·  Non-targets {negatives}" if self.neural else ""))
+
+    def advance(self):
+        for offset in range(1, len(self.rows)):
+            index = (self.index + offset) % len(self.rows)
+            if self.needs_review(self.rows[index]):
+                self.go(index)
+                return
+        if self.train_button.isEnabled():
+            self.info.setText("Review complete. Train and save when ready, then test a separate photo in Find.")
+        elif self.neural:
+            self.info.setText("Training needs both a confirmed flake and a confirmed non-target patch.")
+
+    def confirm(self):
+        if not self.background:
+            self.decide("yes")
+            return
+        if not self.xy or self.xy == self.row["xy"]:
+            return
+        point = dict(xy=self.xy, rgb=sample(self.bgr, self.xy))
+        if self.commit(dict(self.row, rejected=self.row["rejected"] + [point])):
+            self.advance()
+
+    def skip_step(self):
+        if not self.background:
+            self.decide("unsure")
+        elif self.commit(dict(self.row, background_skipped=True)):
+            self.advance()
 
     def commit(self, new):
         records = self.rows.copy()
@@ -309,11 +432,13 @@ class ReviewDialog(QDialog):
             self.saved_model = None
             self.use_button.hide()
             self.info.setText("Review updated. Train again to include these changes in a new model.")
-        self.render()
+        self.manual = False
+        self.background = self.neural and new["decision"] == "yes" and self.needs_review(new)
+        self.refresh_suggestion()
         return True
 
     def clear_labels(self):
-        self.commit(dict(self.row, decision="pending", rejected=[]))
+        self.commit(dict(self.row, decision="pending", rejected=[], background_skipped=False))
 
     def decide(self, decision):
         rgb = sample(self.bgr, self.xy)
@@ -324,12 +449,10 @@ class ReviewDialog(QDialog):
         if decision == "no" and self.row["decision"] == "yes" and self.xy != self.row["xy"]:
             new = dict(self.row, rejected=rejected)
             self.xy = self.row["xy"]
-        if self.commit(new) and decision != "no":
-            pending = [(self.index+j) % len(self.rows) for j in range(1, len(self.rows))]
-            for index in pending:
-                if self.rows[index]["decision"] == "pending":
-                    self.go(index)
-                    break
+        if decision == "yes":
+            new.pop("background_skipped", None)
+        if self.commit(new) and decision != "no" and not self.background:
+            self.advance()
 
     def refresh_folder(self):
         try:
@@ -356,6 +479,7 @@ class ReviewDialog(QDialog):
                                      lambda progress: suggest_pending(self.project, model, progress))
             save_review(self.path, updated)
             self.project = updated
+            self.adapt.setChecked(False)
             self.load_first()
             self.info.setText(f"{count} pending suggestions updated using {Path(name).name}. "
                               "Photos without a match kept their previous suggestion.")
@@ -381,6 +505,19 @@ class ReviewDialog(QDialog):
             QMessageBox.warning(self, "Could not compare models", str(exc))
 
     def train(self):
+        if self.neural:
+            from .training.review_network import train_review
+
+            root = self.path.parent if self.expert else library_root()
+            try:
+                path = run_job(self, "Reading labelled patches and training the network…",
+                               lambda progress: train_review(self.project, root / "models", progress))
+                self.saved(path)
+            except InterruptedError:
+                pass
+            except Exception as exc:
+                QMessageBox.warning(self, "Could not train network", str(exc))
+            return
         if not self.expert:
             self.train_version("rgb", 0, 0, 0)
             return
@@ -415,10 +552,13 @@ class ReviewDialog(QDialog):
             model = fit(self.project, mode, calibration, width, height)
             root = self.path.parent if self.expert else library_root()
             path = save_model(root / "models", self.project, model)
-            self.saved_model = path
-            self.use_button.show()
-            self.info.setText(f"Saved {display_name(path)}. Your active model is unchanged.\n{path}")
+            self.saved(path)
         except InterruptedError:
             return
         except Exception as exc:
             QMessageBox.warning(self, "Could not train model", str(exc))
+
+    def saved(self, path):
+        self.saved_model = path
+        self.use_button.show()
+        self.info.setText(f"Saved {display_name(path)}. Your active model is unchanged.\n{path}")

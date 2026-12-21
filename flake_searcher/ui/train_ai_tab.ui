@@ -19,20 +19,22 @@
       <layout class="QVBoxLayout" name="training_content_layout">
        <property name="spacing"><number>8</number></property>
        <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+       <item><widget class="QLabel" name="method_label"><property name="text"><string>What would you like to train?</string></property></widget></item>
        <item><widget class="QComboBox" name="training_method">
         <property name="accessibleName"><string>Training method</string></property>
         <item><property name="text"><string>Colour model (.flake.json)</string></property></item>
         <item><property name="text"><string>Neural network (.h5)</string></property></item>
        </widget></item>
        <item><widget class="QGroupBox" name="review_group">
-        <property name="title"><string>Colour model (.flake.json)</string></property>
+        <property name="title"><string>Start a review</string></property>
         <layout class="QGridLayout" name="review_layout">
          <item row="0" column="0" colspan="2"><widget class="QLabel" name="review_note"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>Confirm flakes in photos taken at one magnification. The model learns their colours. No SAM2 required.</string></property></widget></item>
          <item row="1" column="0" colspan="2"><widget class="QPushButton" name="new_review_btn"><property name="text"><string>Choose training photos…</string></property></widget></item>
+         <item row="2" column="0" colspan="2"><widget class="QLabel" name="adapt_note"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>Suggestions adapt after two confirmed flakes. You approve every example.</string></property></widget></item>
         </layout>
        </widget></item>
        <item><widget class="QGroupBox" name="continue_group">
-        <property name="title"><string>Continue a review</string></property>
+        <property name="title"><string>Resume a saved review</string></property>
         <layout class="QVBoxLayout" name="continue_layout">
          <item><widget class="QComboBox" name="reviews"/></item>
          <item><widget class="QPushButton" name="open_review_btn"><property name="text"><string>Open review (.review.json)…</string></property></widget></item>

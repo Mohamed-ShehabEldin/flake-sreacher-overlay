@@ -31,8 +31,8 @@ python deploy_flake_searcher.py
 
 The **full** profile installs core UI/stage dependencies, TensorFlow
 detector support, training packages, pinned SAM2, and the verified SAM2.1 small
-checkpoint. The **runtime** profile includes local colour training, review and detector
-inference. It omits SAM2 and the manual neural network training dependencies.
+checkpoint. The **runtime** profile includes guided colour and neural network
+training, review and detector inference. It omits SAM2 and the manual neural network training dependencies.
 
 Conda owns the Python environment. Small deployment state and verified download
 cache files are kept under:

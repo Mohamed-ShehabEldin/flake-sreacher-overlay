@@ -29,9 +29,9 @@ Install Miniconda, select its base Python in VS Code, and run
 python deploy_flake_searcher.py
 ```
 
-Choose **microscope runtime only** for local flake review, colour model training,
+Choose **microscope runtime only** for guided colour and neural training,
 stage control, capture, Auto Scan and inference. Choose **full installation**
-to also train the original TensorFlow network and use SAM2.
+to also collect samples manually with SAM2.
 The deployer creates or updates an isolated Conda environment named
 `flake-searcher`, installs the locked packages automatically, downloads and
 verifies SAM2 assets when needed, and displays the exact interpreter to select
@@ -59,9 +59,11 @@ beginner mode.
 - **Find** lets you choose a named model and test a photo or microscope view.
   Use **Open file (.flake.json or .h5)** for a trusted model stored elsewhere.
 - **Scan** keeps the model or pair chosen at the start for the entire scan.
-- **Train** is optional. Choose training photos for a new target or continue
-  a saved review. Confirm the flakes, then select **Train and save**.
-  **Use in Find** explicitly activates the saved version.
+- **Train** is optional. Choose a colour model or neural network, then open
+  photos or resume a review. After two confirmed flakes the app uses those
+  examples to suggest similar patches. For a neural network also confirm
+  non-target patches. **Train and save** writes a new version. Only **Use in
+  Find** activates it from the review.
 
 For a first test, select **Graphene monolayer · 5×** in **Find**, then
 **Add second model (optional) → Graphene gate · 5×**. Select **Test photo**.
@@ -73,8 +75,8 @@ monolayer, graphene gate, thin hBN and hBN gate at 5× and 100×. Check the
 candidates yourself. These colours cannot verify thickness or gate suitability.
 
 Turn on **Expert** in the header for detector parameters, extra stage controls
-and model comparisons. In **Train**, the method selector separates colour
-training from the original **Neural network (.h5)** workflow.
+and model comparisons. **Expert → Train → Manual samples + SAM2 (.h5)**
+opens the original collection workflow.
 The app never retrains or switches models automatically.
 
 See [Local training and transfer](docs/TRAINING.md) for instructions and limitations.
