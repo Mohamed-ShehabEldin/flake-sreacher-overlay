@@ -1,0 +1,75 @@
+name: Windows compatibility
+
+on:
+  push:
+    branches: [codex/windows-compatibility, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Windows x64 / ${{ matrix.build }}
+    runs-on: windows-2022
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [preview, v0.3.0]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Locate the runner's Miniconda installation
+        run: |
+          if (!(Test-Path "$env:CONDA\python.exe")) { throw 'Missing Miniconda' }
+          "CONDA_PYTHON_EXE=$env:CONDA\python.exe" >> $env:GITHUB_ENV
+          "CONDA_EXE=$env:CONDA\Scripts\conda.exe" >> $env:GITHUB_ENV
+          & "$env:CONDA\python.exe" -c "import platform; print(platform.platform(), platform.machine())"
+      - name: Install the checkout into a fresh runtime
+        if: matrix.build == 'preview'
+        run: |
+          & $env:CONDA_PYTHON_EXE -u deploy_flake_searcher.py --setup runtime
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "APP_ROOT=$pwd" >> $env:GITHUB_ENV
+      - name: Run the public launcher from a folder with spaces
+        if: matrix.build == 'v0.3.0'
+        run: |
+          $zip = "$env:RUNNER_TEMP\launcher.zip"
+          $dest = "$env:RUNNER_TEMP\Lab PC"
+          Invoke-WebRequest 'https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/download/v0.3.0/Flake-Searcher-Deploy.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          $cmd = "$dest\deploy\Start Flake Searcher.cmd"
+          & $cmd --version v0.3.0 --install-only
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:HTTPS_PROXY = 'http://127.0.0.1:1'
+          & $cmd --install-only
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "APP_ROOT=$HOME\Flake Searcher\app\v0.3.0" >> $env:GITHUB_ENV
+      - name: Verify runtime and all included models
+        run: |
+          $state = Get-Content "$env:APP_ROOT\.flake-searcher\install-state.json" -Raw | ConvertFrom-Json
+          $py = Join-Path $state.environment_prefix 'python.exe'
+          "APP_PYTHON=$py" >> $env:GITHUB_ENV
+          & $py -m pip check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location $env:APP_ROOT
+          $flags = @('--verify')
+          if ('${{ matrix.build }}' -eq 'v0.3.0') { $flags += @('--release', 'v0.3.0') }
+          & $env:CONDA_PYTHON_EXE deploy_flake_searcher.py @flags
+      - name: Open native Windows Qt and run two detectors
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          & $env:APP_PYTHON -I tools/windows_smoke.py
+      - name: Exercise the full preview test suite
+        if: matrix.build == 'preview' && !cancelled() && env.APP_PYTHON != ''
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          & $env:APP_PYTHON -m unittest discover -s tests -v
