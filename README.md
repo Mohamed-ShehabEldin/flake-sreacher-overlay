@@ -10,8 +10,8 @@ also train a detector locally or scan with an Arduino-controlled X/Y stage.
 
 For [Smart scan and calibrated contours](docs/SMART_SCAN.md), extract the
 [whole main ZIP](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/archive/refs/heads/main.zip)
-and double-click **Start Flake Searcher Preview.cmd** on Windows with
-Miniconda installed. This uses the source environment. The release launcher
+and double-click **Start Flake Searcher Preview.cmd** on Windows or
+**Start Flake Searcher Preview.command** on Apple Silicon with Miniconda installed. This uses the source environment. The release launcher
 below continues to open the published release.
 
 ## Install on a lab PC

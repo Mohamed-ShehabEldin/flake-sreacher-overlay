@@ -17,7 +17,7 @@ from .paths import ui_path
 INITIAL_CAPTURE_FRAME_SIZE = QSize(621, 611)
 MIN_CAPTURE_FRAME_SIZE = QSize(46, 46)
 PANEL_MIN_WIDTH = 300
-PANEL_PREFERRED_WIDTH = 320
+PANEL_PREFERRED_WIDTH = 360
 PANEL_MAX_WIDTH = 360
 PANEL_MIN_HEIGHT = 300
 
@@ -75,6 +75,8 @@ class MainWindow(QMainWindow):
         self._show_external_move_handle()
 
     def set_expert(self, enabled):
+        self.autoscan_tab.expert = enabled
+        self.autoscan_tab.update_mode()
         self.ai_tab.set_expert(enabled)
         self.A_Eye_Tab.set_expert(enabled)
         self.manual_tab.move_to_group.setVisible(enabled)
