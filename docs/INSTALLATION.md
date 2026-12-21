@@ -1,5 +1,13 @@
 # Installation
 
+## Lab computers
+
+[Download the launcher ZIP](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/latest/download/Flake-Searcher-Deploy.zip)
+and follow the [launcher instructions](../deploy/README.md). This is the
+simplest setup. The launcher defaults to runtime and isolates each version
+in a separate Conda environment. The remaining instructions cover installing
+a source checkout directly.
+
 ## Requirements
 
 - Miniconda, Anaconda, or Miniforge with Python 3.10 or newer.
@@ -21,7 +29,7 @@ From the repository folder:
 python deploy_flake_searcher.py
 ```
 
-The recommended **full** profile installs core UI/stage dependencies, TensorFlow
+The **full** profile installs core UI/stage dependencies, TensorFlow
 detector support, training packages, pinned SAM2, and the verified SAM2.1 small
 checkpoint. The **runtime** profile includes local colour training, review and detector
 inference. It omits SAM2 and the manual neural network training dependencies.
@@ -60,8 +68,7 @@ checks succeed.
 After successful setup, application startup does not download anything. Keep
 the Conda environment, `.flake-searcher/cache/`, and the checkpoint if the
 microscope must launch offline.
-Creating a portable offline bundle or adding signed release-archive discovery
-is a future extension point, not part of the current deployer.
+
 
 ## Platform notes
 
@@ -100,3 +107,13 @@ base environment.
   rerun; the deployer does not delete user scans, datasets, or models.
 - If position becomes unknown, reconnect the stage before moving or scanning.
 - If live capture is blank on macOS, recheck Screen Recording permission.
+
+## Packaging a new release
+
+Update the version in `flake_searcher/__init__.py` and `pyproject.toml`, commit
+the tested changes and run `python tools/package_release.py` from the release
+commit. The command builds two ZIPs in `dist/vX.Y.Z` from tracked files in
+that commit. Tag that same commit `vX.Y.Z`. Attach both ZIPs to a draft
+GitHub release, then publish it as the latest stable version. Keep the names
+and the archive commit stamp intact. The small `Flake-Searcher-Deploy.zip`
+is the user download. The launcher retrieves `Flake-Searcher-vX.Y.Z.zip`.

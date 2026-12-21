@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -175,16 +176,12 @@ def _conda_candidates(host_python: Path, environ: dict[str, str], home: Path) ->
     roots.extend(list(host_python.parents[2:4]))
     local_app_data = Path(environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
     program_data = Path(environ.get("ProgramData", "C:/ProgramData"))
-    roots.extend(
-        [
-            home / "miniconda3",
-            home / "anaconda3",
-            local_app_data / "miniconda3",
-            local_app_data / "anaconda3",
-            program_data / "miniconda3",
-            program_data / "anaconda3",
-        ]
-    )
+    parents = [home, local_app_data, program_data]
+    if platform.system() == "Darwin":
+        parents.append(Path("/opt"))
+        roots.append(Path("/opt/homebrew/Caskroom/miniforge/base"))
+    for parent in parents:
+        roots.extend(parent / name for name in ("miniforge3", "miniconda3", "anaconda3"))
     for root in roots:
         candidates.extend(
             [
@@ -441,7 +438,11 @@ def verification_commands(python: Path, profile: str) -> list[list[str]]:
             str(python),
             "-c",
             (
-                "from tensorflow import keras; from flake_searcher.paths import MODELS_ROOT; "
+                "from flake_searcher.local_detector import LocalDetector; "
+                "from flake_searcher.paths import PROJECT_ROOT, MODELS_ROOT; "
+                "starters=list((PROJECT_ROOT/'models/starters').glob('*.flake.json')); "
+                "assert len(starters)==8; [LocalDetector.load(p) for p in starters]; "
+                "from tensorflow import keras; "
                 "files=sorted(MODELS_ROOT.glob('*.h5')); assert len(files)==6; "
                 "[keras.models.load_model(str(p), compile=False) for p in files]"
             ),
@@ -614,8 +615,12 @@ def launch(*, conda_hint: Path | str | None = None, preview: bool = False) -> No
     state = read_state()
     if not state or state.get("environment") != CONDA_ENVIRONMENT:
         raise DeploymentError("Conda setup is incomplete. Run setup successfully before launching.")
-    conda = find_conda_executable(conda_hint or state.get("conda"))
-    prefix = environment_prefix(conda_environment_prefixes(conda))
+    # A completed install can start directly, including on an offline lab PC.
+    prefix = Path(state.get("environment_prefix", ""))
+    if (conda_hint or prefix.name != CONDA_ENVIRONMENT
+            or not prefix.is_absolute() or not environment_python(prefix).is_file()):
+        conda = find_conda_executable(conda_hint or state.get("conda"))
+        prefix = environment_prefix(conda_environment_prefixes(conda))
     if prefix is None:
         raise DeploymentError(f"Conda environment '{CONDA_ENVIRONMENT}' is missing. Run setup again.")
     python = environment_python(prefix)
@@ -659,6 +664,7 @@ def interactive_menu(*, conda_hint: Path | str | None = None) -> None:
 
 def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release", help="use this packaged release's isolated Conda environment")
     parser.add_argument("--setup", choices=("full", "runtime"), help="create or update the Conda environment")
     parser.add_argument("--verify", action="store_true", help="verify the Conda installation")
     parser.add_argument("--launch", action="store_true", help="launch in the Conda environment")
@@ -668,8 +674,14 @@ def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(arguments: list[str] | None = None) -> int:
+    global CONDA_ENVIRONMENT
     args = parse_args(arguments)
     try:
+        if args.release:
+            from flake_searcher import __version__
+            if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.release) or args.release != f"v{__version__}":
+                raise DeploymentError("Release tag does not match this application version.")
+            CONDA_ENVIRONMENT = f"flake-searcher-{args.release}"
         if args.setup:
             setup(args.setup, conda_hint=args.conda, preview=args.preview)
         elif args.verify:

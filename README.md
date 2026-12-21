@@ -7,9 +7,23 @@ local colour or TensorFlow detector, and supports normal or zigzag raster scans.
 > Work in progress. Test motion with the stage clear of obstructions and keep
 > the physical power/disconnect control accessible.
 
-## Install and start
+## Install on a lab PC
 
-Install Miniconda, select its base Python in VS Code, and run:
+**[Download the launcher ZIP](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/latest/download/Flake-Searcher-Deploy.zip)**
+
+1. Install Miniconda if needed. Extract the ZIP.
+2. In **deploy**, open **Start Flake Searcher.cmd** on Windows x64 or
+   **Start Flake Searcher.command** on Apple Silicon macOS.
+3. The launcher downloads the stable release, verifies it, prepares a
+   version-specific Conda environment and opens the app. Use the same file
+   next time. The selected version works offline.
+
+Use **Choose version.cmd** on Windows or `python launcher.py --choose` to
+switch releases. See [Launcher instructions](deploy/README.md) for options.
+
+## Run from a source checkout
+
+Install Miniconda, select its base Python in VS Code, and run
 
 ```text
 python deploy_flake_searcher.py
