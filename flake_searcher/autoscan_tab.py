@@ -126,6 +126,8 @@ class ScanWorker(QThread):
         mc    = self.mc
         total = self.slow_n * self.fast_n
         done  = 0
+        previous = None
+        identical = 0
 
         try:
             for slow_i in range(self.slow_n):
@@ -150,7 +152,18 @@ class ScanWorker(QThread):
                         grab = self.image_frame_manager.get_screenshot
                         rgb = grab(self.capture_region) if self.capture_region else grab()
                         if self.route:
+                            # The stage has moved between captures. An exact repeat can be
+                            # a slow camera. Stop if the next frame is still unchanged.
+                            same = (previous is not None and previous.shape == rgb.shape and
+                                    cv2.norm(previous, rgb, cv2.NORM_INF) == 0)
+                            identical = identical + 1 if same else 0
+                            previous = rgb.copy()
                             moves = self.route.observe(rgb)
+                            if moves and identical >= 2:
+                                self.reason = ("Three identical frames after motion. Check the camera, "
+                                               "stage and live view before restarting.")
+                                self.stop()
+                                moves = ()
                         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
                     except Exception as e:
                         self.step_done.emit({'error': str(e), 'done': done, 'total': total,
@@ -221,7 +234,11 @@ class ScanWorker(QThread):
 
                     if self.route:
                         if not moves:
-                            self.reason = self.route.reason
+                            if not self._stop:
+                                self.reason = self.route.reason
+                                if ("before the boundary" in self.reason or self.reason.startswith(
+                                        ("Time limit", "No chip at start", "No clear starting edge"))):
+                                    self.stop()
                             return
                         self._smart_move(moves)
                         if self.route.row != slow_i:
@@ -852,5 +869,6 @@ class AutoScan(QWidget):
         self.stop_btn.setEnabled(False)
         if self._scan_error is None:
             state = "Scan stopped." if self.scan_counts["state"] == "stopped" else "Scan finished."
-            self._set_scan_status(f"{state} {reason}".strip(), "connected")
-            report("[AutoScan] Scan finished.")
+            self._set_scan_status(f"{state} {reason}".strip(),
+                                  "warning" if self.scan_counts["state"] == "stopped" else "connected")
+            report(f"[AutoScan] {state} {reason}".strip())

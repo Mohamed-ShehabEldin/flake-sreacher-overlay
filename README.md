@@ -6,6 +6,9 @@ also train a detector locally or scan with an Arduino-controlled X/Y stage.
 > Before moving the stage, clear its path and keep the physical power
 > disconnect within reach.
 
+[Compare detectors, measured speeds and training effort](docs/DETECTORS.md)
+ · [AI developer handoff](AGENTS.md)
+
 ## Try the latest source preview
 
 For [Smart scan and calibrated contours](docs/SMART_SCAN.md), extract the
