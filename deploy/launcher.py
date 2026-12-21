@@ -143,6 +143,22 @@ def choose_version():
     return choices[choice-1]
 
 
+def check_installed():
+    """Run a local diagnostic without installing, switching or downloading."""
+    current = ROOT / "current.txt"
+    if not current.is_file():
+        raise ValueError("Run Start Flake Searcher once and close the app before checking it.")
+    tag = checked_tag(current.read_text().strip())
+    folder = ROOT / tag
+    state = json.loads((folder / ".flake-searcher/install-state.json").read_text(encoding="utf-8"))
+    prefix = Path(state["environment_prefix"])
+    if not prefix.is_absolute() or prefix.name != "flake-searcher-" + tag:
+        raise ValueError("The installation record does not match the selected release.")
+    script = Path(__file__).with_name("windows_check.py")
+    subprocess.run([str(prefix / "python.exe"), "-I", "-X", "utf8", str(script), str(folder)],
+                   check=True, cwd=folder)
+
+
 def run(args):
     current = ROOT / "current.txt"
     release = None
@@ -194,6 +210,7 @@ def main(argv=None):
     versions = parser.add_mutually_exclusive_group()
     versions.add_argument("--version", help="install or reopen an exact tag, e.g. v0.3.0")
     versions.add_argument("--latest", action="store_true", help="switch to the latest stable release")
+    versions.add_argument("--check", action="store_true", help="check the installed Windows release offline")
     versions.add_argument("--choose", action="store_true", help="select from available versions")
     parser.add_argument("--preview", action="store_true", help="show selection without installing")
     parser.add_argument("--install-only", action="store_true", help="install without opening the app")
@@ -203,7 +220,10 @@ def main(argv=None):
     try:
         if sys.version_info < (3, 10):
             raise ValueError("Run this file using Miniconda with Python 3.10 or later.")
-        run(args)
+        if args.check:
+            check_installed()
+        else:
+            run(args)
     except (OSError, ValueError, KeyError, BadZipFile, subprocess.CalledProcessError) as error:
         print(f"Could not start Flake Searcher. {error}", file=sys.stderr)
         print("Check your connection and Conda installation, then run the launcher again.", file=sys.stderr)

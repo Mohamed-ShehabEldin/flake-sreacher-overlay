@@ -6,7 +6,7 @@ import shutil
 from .pipeline import AutoScanPipeline
 from .library import catalog, review_files, library_root
 from .paths import DEFAULT_SAM2_CHECKPOINT, ui_path
-from .ui_feedback import set_status
+from .ui_feedback import report, set_status
 
 DEFAULT_HIERA = str(DEFAULT_SAM2_CHECKPOINT)
 
@@ -142,7 +142,7 @@ class TrainingAiTab(QWidget):
             self.savepath_lineEdit.setText(folder)
             self.pipeline = AutoScanPipeline(save_dir=folder)
             self._set_status(f"Workspace ready: {folder}", "connected")
-            print(f"[TrainTab] Save dir → {folder}")
+            report(f"[TrainTab] Save dir → {folder}")
 
     def pick_hiera_path(self):
         path, _ = QFileDialog.getOpenFileName(self, "Select SAM2 checkpoint", "", "Model (*.pt)")
@@ -155,7 +155,7 @@ class TrainingAiTab(QWidget):
             save_dir = self.savepath_lineEdit.text().strip()
             if not save_dir:
                 self._set_status("Choose a training workspace first.", "warning")
-                print("[TrainTab] Please select a save path first.")
+                report("[TrainTab] Please select a save path first.")
                 return None
             self.pipeline = AutoScanPipeline(save_dir=save_dir)
         return self.pipeline
@@ -180,7 +180,7 @@ class TrainingAiTab(QWidget):
         else:
             name = self.pipeline.model_path.name if self.pipeline else ""
             self._set_status(f"Training complete. Open models/{name} in Find.", "connected")
-        print(f"[TrainTab] {message}")
+        report(f"[TrainTab] {message}")
 
     def collect_valid(self):
         pipeline = self.get_pipeline()
@@ -240,4 +240,4 @@ class TrainingAiTab(QWidget):
                 self._set_status(f"Could not save model — {error}", "error")
                 return
             self._set_status(f"Model saved: {path}", "connected")
-            print(f"[TrainTab] Model saved → {path}")
+            report(f"[TrainTab] Model saved → {path}")

@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 from .library import objective_from_name
+from .ui_feedback import report
 
 
 class AutoScanPipeline:
@@ -47,9 +48,9 @@ class AutoScanPipeline:
         self._require_workspace()
         from .training.valid_collection import valid_flake_data
 
-        print("[AutoScan] Collecting VALID datapoints …")
+        report("[AutoScan] Collecting VALID datapoints …")
         valid_flake_data(folder=folder, save_dir=str(self.datapoints_dir))
-        print(f"[AutoScan] Saved → {self.true_json}")
+        report(f"[AutoScan] Saved → {self.true_json}")
 
     def collect_invalid(
         self,
@@ -61,7 +62,7 @@ class AutoScanPipeline:
         self._require_workspace()
         from .training.invalid_collection import invalid_area_data
 
-        print("[AutoScan] Collecting INVALID datapoints …")
+        report("[AutoScan] Collecting INVALID datapoints …")
         invalid_area_data(
             folder=folder,
             save_dir=str(self.datapoints_dir),
@@ -69,13 +70,13 @@ class AutoScanPipeline:
             max_display_width=max_display_width,
             grid_sample_size=grid_sample_size,
         )
-        print(f"[AutoScan] Saved → {self.false_json}")
+        report(f"[AutoScan] Saved → {self.false_json}")
 
     def label(self):
         self._require_workspace()
         from .training.labeling import add_label_to_data, combine_and_shuffle
 
-        print("[AutoScan] Labelling datapoints …")
+        report("[AutoScan] Labelling datapoints …")
         add_label_to_data(str(self.true_json), label=1, output_path=str(self.labeled_true_json))
         add_label_to_data(str(self.false_json), label=0, output_path=str(self.labeled_false_json))
         combine_and_shuffle(
@@ -83,7 +84,7 @@ class AutoScanPipeline:
             str(self.labeled_false_json),
             output_file=str(self.final_json),
         )
-        print(f"[AutoScan] Saved → {self.final_json}")
+        report(f"[AutoScan] Saved → {self.final_json}")
 
     def train(self, epochs=100, batch_size=32, test_size=0.2, patience=10):
         self._require_workspace()
@@ -95,7 +96,7 @@ class AutoScanPipeline:
 
         with self.final_json.open("r", encoding="utf-8") as handle:
             data = json.load(handle)
-        print("[AutoScan] Training model …")
+        report("[AutoScan] Training model …")
         versions = self.save_dir / "models"
         versions.mkdir(exist_ok=True)
         new_path = versions / f"model-{version_name()}.h5"
@@ -108,7 +109,7 @@ class AutoScanPipeline:
             output_path=new_path,
         )
         self.model_path = new_path
-        print(f"[AutoScan] Model saved → {self.model_path}")
+        report(f"[AutoScan] Model saved → {self.model_path}")
 
     def load_model(self):
         self._require_workspace()
@@ -159,7 +160,7 @@ class AutoScanPipeline:
             self.second_model, self.second_path = model, model_path
         else:
             self._model, self.active_path = model, model_path
-        print(f"[AutoScan] Model loaded ← {model_path}")
+        report(f"[AutoScan] Model loaded ← {model_path}")
 
     def test(self, image_path, ratio=14, batch_size=4096, radius=5, thickness=-1):
         """Run the loaded detector on a path or a BGR NumPy image."""
@@ -177,7 +178,13 @@ class AutoScanPipeline:
         if isinstance(self._model, LocalDetector):
             return self._model.test(image_path, ratio, radius)
 
-        print("[AutoScan] Running inference ...")
+        # Decode via pathlib for non-ASCII Windows paths. The historical
+        # detector accepts an array, so its grid and weights stay unchanged.
+        if isinstance(image_path, (str, Path)):
+            from .local_detector import read_image
+
+            image_path = read_image(image_path)[0]
+        report("[AutoScan] Running inference ...")
         cls_mat, img_disp, stats = test_grid_batched(
             image_path,
             self._model,
@@ -186,5 +193,5 @@ class AutoScanPipeline:
             radius=radius,
             thickness=thickness,
         )
-        print("[AutoScan] Finished inference.")
+        report("[AutoScan] Finished inference.")
         return cls_mat, img_disp, stats

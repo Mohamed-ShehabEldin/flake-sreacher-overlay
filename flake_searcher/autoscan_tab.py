@@ -10,7 +10,7 @@ from copy import copy
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
 from .library import display_name
-from .ui_feedback import set_status
+from .ui_feedback import report, set_status
 
 CONTINUOUS_STEPS = 100
 CONTINUOUS_MS    = 50
@@ -30,6 +30,7 @@ def _unique_path(folder, stem):
 class ScanWorker(QThread):
     step_done  = pyqtSignal(dict)   # info dict for UI update
     stage_failed = pyqtSignal(str)
+    save_failed = pyqtSignal(str)
 
     def __init__(self, mc, image_frame_manager, pipeline,
                  fast_axis, fast_n, fast_angle, fast_speed,
@@ -131,7 +132,15 @@ class ScanWorker(QThread):
                     if self.save_all or flake_found:
                         stem = f"s{flake_size:03d}{tag}_x{x}_y{y}_z{z}"
                         path = _unique_path(self.save_folder, stem)
-                        cv2.imwrite(path, bgr)
+                        try:
+                            ok, png = cv2.imencode(".png", bgr)
+                            if not ok:
+                                raise OSError("Could not encode PNG")
+                            with open(path, "xb") as output:
+                                output.write(png.tobytes())
+                        except (cv2.error, OSError) as error:
+                            self.save_failed.emit(f"{path} — {error}")
+                            return
 
                     done += 1
                     self.step_done.emit({
@@ -454,7 +463,7 @@ class AutoScan(QWidget):
     def start_scan(self):
         mc = self._require_controller()
         if mc is None:
-            print("[AutoScan] No live motion controller — connect from the Stage tab first.")
+            report("[AutoScan] No live motion controller — connect from the Stage tab first.")
             return
         if self.worker is not None:
             self._set_scan_status("A scan is already running.", "warning")
@@ -467,14 +476,14 @@ class AutoScan(QWidget):
         save_folder = self.saving_folder_lineEdit.text().strip()
         if not save_folder:
             self._set_scan_status("Choose a scan output folder first.", "warning")
-            print("[AutoScan] Please select a save folder first.")
+            report("[AutoScan] Please select a save folder first.")
             return
 
         fast_axis = 'x' if self.fast_x_rad.isChecked() else 'y'
         save_all  = self.save_all_rad.isChecked()
 
         if not save_all and self.a_eye_tab.pipeline._model is None:
-            print("[AutoScan] No model loaded in Find tab — switching to save all frames.")
+            report("[AutoScan] No model loaded in Find tab — switching to save all frames.")
             save_all = True
 
         if fast_axis == 'x':
@@ -507,6 +516,7 @@ class AutoScan(QWidget):
         )
         self.worker.step_done.connect(self.on_step_done)
         self.worker.stage_failed.connect(self.on_stage_failed)
+        self.worker.save_failed.connect(self.on_save_failed)
         self.worker.finished.connect(self.on_finished)
 
         self.manual_tab.set_scan_active(True)
@@ -519,20 +529,24 @@ class AutoScan(QWidget):
             "busy",
         )
         self.worker.start()
-        print(f"[AutoScan] Started — {slow_n}×{fast_n} grid, fast={fast_axis}, save={'all' if save_all else 'detected'}")
+        report(f"[AutoScan] Started — {slow_n}×{fast_n} grid, fast={fast_axis}, save={'all' if save_all else 'detected'}")
 
     def stop_scan(self):
         if self.worker:
             self.worker.stop()
             self._set_scan_status("Stopping after the current operation…", "warning")
-            print("[AutoScan] Stop requested.")
+            report("[AutoScan] Stop requested.")
+
+    def on_save_failed(self, message):
+        self._scan_error = message
+        self._set_scan_status(f"Scan stopped. Could not save the frame at {message}", "error")
 
     def on_stage_failed(self, message):
         self._scan_error = message
         self._set_scan_status(f"Scan aborted — stage error: {message}", "error")
         self.manual_tab._set_controller_status(f"Stage error — {message}", "error")
         self.manual_tab.show_coords()
-        print(f"[AutoScan] Scan aborted — stage error: {message}")
+        report(f"[AutoScan] Scan aborted — stage error: {message}")
 
     def on_step_done(self, info):
         self._set_progress(info.get('done', 0), info.get('total', 1))
@@ -561,4 +575,4 @@ class AutoScan(QWidget):
         self.stop_btn.setEnabled(False)
         if self._scan_error is None:
             self._set_scan_status("Scan finished.", "connected")
-            print("[AutoScan] Scan finished.")
+            report("[AutoScan] Scan finished.")

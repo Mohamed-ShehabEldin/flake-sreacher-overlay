@@ -1,3 +1,4 @@
+import io
 import json
 import os
 from pathlib import Path
@@ -92,6 +93,25 @@ class PairTests(unittest.TestCase):
         for x, value in ((0, 50), (60, 100), (120, 150)):
             self.image[:50, x:x+50] = value
 
+    def test_model_paths_on_legacy_windows_console(self):
+        out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")
+        path = self.folder / "測定 5×.flake.json"
+        path.write_bytes(MONO.read_bytes())
+        with patch("sys.stdout", out):
+            self.pipeline.clear_second()
+            self.pipeline.load_model_from_path(path)
+        self.assertEqual(self.pipeline.active_path, path.resolve())
+
+    def test_legacy_file_detection_accepts_non_ascii_paths(self):
+        model = Mock()
+        model.predict.side_effect = lambda x, **kw: np.tile([0, 1, 0], (len(x), 1))
+        self.pipeline.clear_second()
+        self.pipeline._model = model
+        path = self.folder / "測定 5×.png"
+        path.write_bytes(cv2.imencode(".png", self.image)[1].tobytes())
+        mask, _, _ = self.pipeline.test(str(path), ratio=5)
+        self.assertTrue(mask.all())
+
     def test_union_counts_each_sample_once_and_preserves_input(self):
         original = self.image.copy()
         mask, display, stats = self.pipeline.test(self.image, ratio=5, radius=2)
@@ -115,7 +135,7 @@ class PairTests(unittest.TestCase):
 
     def test_folder_filters_originals_and_records_each_match(self):
         for value in (0, 50, 100, 150):
-            path = self.folder / f"{value}.png"
+            path = self.folder / f"測定 {value}.png"
             path.write_bytes(cv2.imencode(".png", np.full_like(self.image, value))[1].tobytes())
         worker = FolderInferenceWorker(self.pipeline, str(self.folder), 5, 100, 2)
         worker.run()
@@ -130,8 +150,10 @@ class PairTests(unittest.TestCase):
         stage.get_x.return_value = stage.get_y.return_value = stage.get_z.return_value = 0
         camera = Mock()
         camera.get_screenshot.return_value = np.full_like(self.image, 150)
+        destination = self.folder / "試料 5×"
+        destination.mkdir()
         worker = ScanWorker(stage, camera, self.pipeline, "x", 1, 1, 1, 1, 1, 1,
-                            False, str(self.folder), 5, 100, 2, False, None)
+                            False, str(destination), 5, 100, 2, False, None)
         self.pipeline.clear_second()
         worker.run()
-        self.assertEqual(len(list(self.folder.glob("s*_B_x0_y0_z0.png"))), 1)
+        self.assertEqual(len(list(destination.glob("s*_B_x0_y0_z0.png"))), 1)

@@ -8,10 +8,11 @@ import os
 import shutil
 
 from .pipeline import AutoScanPipeline
+from .local_detector import read_image
 from .library import catalog, model_files, model_folders, model_format, display_name, objective_from_name
 from .image_frame_manager import ImageFrameManager
 from .paths import ui_path
-from .ui_feedback import set_status
+from .ui_feedback import report, set_status
 
 
 class InferenceWorker(QThread):
@@ -64,14 +65,15 @@ class FolderInferenceWorker(QThread):
                 if not os.path.isfile(path):
                     continue
 
-                img = cv2.imread(path)
-                if img is None:
+                try:
+                    img = read_image(path)[0]
+                except (ValueError, cv2.error):
                     continue
 
                 total_files += 1
 
                 _, _, stats = self.pipeline.test(
-                    path,
+                    img,
                     ratio=self.ratio,
                     batch_size=self.batch_size,
                     radius=self.radius,
@@ -277,7 +279,7 @@ class A_Eye_Tab(QWidget):
     def _run_inference(self, image):
         if self.pipeline._model is None:
             self._set_status("Choose a detector model first.", "warning")
-            print("[A-Eye] Please load a model first.")
+            report("[A-Eye] Please load a model first.")
             return
         ratio, batch_size, radius = self._get_params()
         self.worker = InferenceWorker(self.pipeline, image, ratio, batch_size, radius)
@@ -298,7 +300,7 @@ class A_Eye_Tab(QWidget):
     def check_folder(self):
         if self.pipeline._model is None:
             self._set_status("Choose a detector model first.", "warning")
-            print("[A-Eye] Please load a model first.")
+            report("[A-Eye] Please load a model first.")
             return
 
         folder = QFileDialog.getExistingDirectory(self, "Select folder")
@@ -320,7 +322,7 @@ class A_Eye_Tab(QWidget):
             self._run_inference(bgr)
         except Exception as e:
             self._set_status(f"Microscope capture failed — {e}", "error")
-            print(f"[A-Eye] Screenshot failed: {e}")
+            report(f"[A-Eye] Screenshot failed: {e}")
 
     def _show_result(self, _cls_mat, img_disp, stats):
         h, w = img_disp.shape[:2]
@@ -363,19 +365,19 @@ class A_Eye_Tab(QWidget):
                 info_text = "Matching points are marked in green."
         self._set_busy(False)
         self._set_status(info_text, "connected")
-        print(f"[A-Eye] {info_text}")
+        report(f"[A-Eye] {info_text}")
 
     def _on_inference_error(self, message):
         self._set_busy(False)
         self._set_status(f"Inference failed — {message}", "error")
-        print(f"[A-Eye] Error: {message}")
+        report(f"[A-Eye] Error: {message}")
 
     def _on_folder_done(self, msg):
         self._set_busy(False)
         self._set_status(msg, "connected")
-        print(f"[A-Eye] {msg}")
+        report(f"[A-Eye] {msg}")
 
     def _on_folder_error(self, msg):
         self._set_busy(False)
         self._set_status(f"Folder check failed — {msg}", "error")
-        print(f"[A-Eye] Error: {msg}")
+        report(f"[A-Eye] Error: {msg}")

@@ -1,6 +1,5 @@
 """Exercise the installed app using real Windows widgets and a synthetic frame."""
 
-import os
 from pathlib import Path
 import sys
 
@@ -8,16 +7,29 @@ import numpy as np
 from PyQt5.QtWidgets import QApplication
 
 from flake_searcher.main_window import MainWindow
-from flake_searcher.paths import PROJECT_ROOT
+from flake_searcher.local_detector import LocalDetector
+from flake_searcher.paths import PROJECT_ROOT, MODELS_ROOT
 
 
 def main():
     assert sys.platform == "win32" and sys.maxsize > 2**32
-    assert PROJECT_ROOT == Path(os.environ["APP_ROOT"]).resolve(), PROJECT_ROOT
+    assert PROJECT_ROOT == Path(sys.argv[1]).resolve(), PROJECT_ROOT
+    print("Checking the installed application in", PROJECT_ROOT, flush=True)
+    from tensorflow import keras
+
+    starters = sorted((PROJECT_ROOT / "models/starters").glob("*.flake.json"))
+    networks = sorted(MODELS_ROOT.glob("*.h5"))
+    assert len(starters) == 8 and len(networks) == 6, "Missing bundled models"
+    for path in starters:
+        LocalDetector.load(path)
+    for path in networks:
+        keras.models.load_model(str(path), compile=False)
+    print("Loaded 8 colour models and 6 neural networks.", flush=True)
     app = QApplication([])
     assert app.platformName() == "windows"
     window = MainWindow()
     try:
+        assert window.tab_widget.count() == 4
         for i in range(window.tab_widget.count()):
             window.tab_widget.setCurrentIndex(i)
             app.processEvents()
@@ -37,7 +49,8 @@ def main():
         find._show_result(*result)
         app.processEvents()
         assert not find.graphicsView.grab().isNull()
-        print("Native Qt tabs and dual detection passed", PROJECT_ROOT, result[2])
+        print("PASS - All four tabs opened and both graphene detectors matched the test image.")
+        print("No hardware was connected. Camera capture and stage movement still require lab checks.")
     finally:
         window.close()
         app.processEvents()

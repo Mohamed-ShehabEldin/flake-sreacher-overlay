@@ -76,6 +76,22 @@ class LauncherTests(unittest.TestCase):
                 self.assertEqual(launcher.main([]), 0)
                 self.assertEqual(len(commands), 5)
 
+    def test_check_runs_installed_python_without_download_or_setup(self):
+        folder = self.root / TAG
+        state = folder / ".flake-searcher"
+        state.mkdir(parents=True)
+        (self.root / "current.txt").write_text(TAG)
+        prefix = self.root / "envs" / ("flake-searcher-" + TAG)
+        (state / "install-state.json").write_text(json.dumps({"environment_prefix": str(prefix)}))
+        with patch.object(launcher, "fetch", side_effect=AssertionError("no network")), \
+                patch.object(launcher.subprocess, "run") as run:
+            self.assertEqual(launcher.main(["--check"]), 0)
+        run.assert_called_once()
+        command = run.call_args.args[0]
+        self.assertEqual(command[0], str(prefix / "python.exe"))
+        self.assertEqual(Path(command[-2]).name, "windows_check.py")
+        self.assertEqual(command[-1], str(folder))
+
     def test_invalid_packages_do_not_install(self):
         for name in ("../bad", "/absolute", "C:/other", "file:stream", "aux.txt", "a\\b", "Environment.yml"):
             with self.subTest(name=name), self.assertRaises(ValueError):

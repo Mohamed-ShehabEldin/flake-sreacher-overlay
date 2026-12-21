@@ -6,6 +6,8 @@ import numpy as np
 import itertools
 from .sam2_predictor import FastSAMPredictor
 from ..paths import DEFAULT_SAM2_CHECKPOINT
+from ..local_detector import read_image
+from ..ui_feedback import report
 
 DEFAULT_CHECKPOINT = str(DEFAULT_SAM2_CHECKPOINT)
 
@@ -53,9 +55,7 @@ def invalid_area_data(folder=None, save_dir=None, checkpoint=None, max_display_w
 
         path = image_paths[i]
         fname = os.path.basename(path)
-        original_image = cv2.imread(path)
-        if original_image is None:
-            raise RuntimeError("Can't load " + path)
+        original_image = read_image(path)[0]
 
         # compute background once
         rgb = cv2.cvtColor(original_image, cv2.COLOR_BGR2RGB)
@@ -92,7 +92,7 @@ def invalid_area_data(folder=None, save_dir=None, checkpoint=None, max_display_w
     cv2.setMouseCallback("Image", on_mouse)
     load_image(idx)
 
-    print("""
+    report("""
     Instructions:
     Left-click → add a point for SAM
     Space → generate mask from all clicks
@@ -169,7 +169,7 @@ def invalid_area_data(folder=None, save_dir=None, checkpoint=None, max_display_w
             # with open(tp, "w") as f: json.dump(true_data, f, indent=4)
             with open(fp, "w") as f: json.dump(false_data, f, indent=4)
 
-            print(f"Saved {len(flist)} false for {fn}")
+            report(f"Saved {len(flist)} false for {fn}")
 
         # next image
         elif key == ord('d'):

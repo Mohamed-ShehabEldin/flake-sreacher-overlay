@@ -88,6 +88,19 @@ class ScanSequenceTests(unittest.TestCase):
             [(0, 0), (10, 0), (20, 0), (20, 20), (10, 20), (0, 20)],
         )
 
+    @patch("flake_searcher.autoscan_tab.time.sleep")
+    def test_save_failure_stops_before_next_move(self, _sleep):
+        stage = FakeStage()
+        frames = RecordingFrameManager(stage)
+        worker = ScanWorker(stage, frames, EmptyPipeline(), "x", 3, 10, 0.4,
+                            2, 20, 0.4, True, "", 5, 100, 1, False, object())
+        errors = []
+        worker.save_failed.connect(errors.append)
+        with patch("builtins.open", side_effect=PermissionError("read only")):
+            worker.run()
+        self.assertEqual(frames.positions, [(0, 0)])
+        self.assertIn("read only", errors[0])
+
     def test_stage_failure_aborts_scan_and_emits_error(self):
         stage = FailingStage()
         frames = RecordingFrameManager(stage)

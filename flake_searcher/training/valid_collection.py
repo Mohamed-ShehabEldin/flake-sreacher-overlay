@@ -4,6 +4,9 @@ import os
 import glob
 import numpy as np
 
+from ..local_detector import read_image
+from ..ui_feedback import report
+
 def valid_flake_data(folder=None, save_dir=None):
     # Ask for the folder containing images
     if not folder:
@@ -64,10 +67,7 @@ def valid_flake_data(folder=None, save_dir=None):
     def load_image(index):
         nonlocal original_image, display_image, current_clicks, zoom_scale, zoom_center
         path = image_paths[index]
-        original_image = cv2.imread(path)
-        if original_image is None:
-            print("Could not load image:", path)
-            return
+        original_image = read_image(path)[0]
         current_clicks = []
         zoom_scale = 1.0
         zoom_center = None
@@ -91,7 +91,7 @@ def valid_flake_data(folder=None, save_dir=None):
     cv2.setMouseCallback("Image", mouse_callback)
     load_image(current_image_index)
 
-    print("""
+    report("""
     Instructions:
     Left-click      : Add a point (1 per set).
     c               : Clear current selection.
@@ -135,7 +135,7 @@ def valid_flake_data(folder=None, save_dir=None):
                 rgb_set = [background_color, flake_color]
                 fname = os.path.basename(image_paths[current_image_index])
                 saved_data.setdefault(fname, []).append(rgb_set)
-                print(f"Saved for {fname}: BG {background_color}, Flake {flake_color}")
+                report(f"Saved for {fname}: BG {background_color}, Flake {flake_color}")
                 current_clicks = []
                 display_image = get_display_image()
             else:
@@ -187,4 +187,4 @@ def valid_flake_data(folder=None, save_dir=None):
     data_path = os.path.join(save_dir, "true_data_points.json")
     with open(data_path, "w") as f:
         json.dump(saved_data, f, indent=4)
-    print(f"\nData saved to {data_path}")
+    report(f"\nData saved to {data_path}")

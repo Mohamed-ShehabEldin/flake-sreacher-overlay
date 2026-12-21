@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [preview, v0.3.0]
+        build: [preview, full, v0.3.0]
     defaults:
       run:
         shell: pwsh
@@ -31,10 +31,11 @@ jobs:
           "CONDA_PYTHON_EXE=$env:CONDA\python.exe" >> $env:GITHUB_ENV
           "CONDA_EXE=$env:CONDA\Scripts\conda.exe" >> $env:GITHUB_ENV
           & "$env:CONDA\python.exe" -c "import platform; print(platform.platform(), platform.machine())"
-      - name: Install the checkout into a fresh runtime
-        if: matrix.build == 'preview'
+      - name: Install the checkout into a fresh environment
+        if: matrix.build != 'v0.3.0'
         run: |
-          & $env:CONDA_PYTHON_EXE -u deploy_flake_searcher.py --setup runtime
+          $profile = if ('${{ matrix.build }}' -eq 'full') { 'full' } else { 'runtime' }
+          & $env:CONDA_PYTHON_EXE -u deploy_flake_searcher.py --setup $profile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "APP_ROOT=$pwd" >> $env:GITHUB_ENV
       - name: Run the public launcher from a folder with spaces
@@ -66,7 +67,28 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
         run: |
-          & $env:APP_PYTHON -I tools/windows_smoke.py
+          if ('${{ matrix.build }}' -eq 'v0.3.0') {
+            $env:HTTPS_PROXY = 'http://127.0.0.1:1'
+            & '.\deploy\Check Windows.cmd' --no-pause
+          } else {
+            & $env:APP_PYTHON -I deploy/windows_check.py $env:APP_ROOT
+          }
+      - name: Segment a synthetic patch with the CPU checkpoint
+        if: matrix.build == 'full'
+        run: |
+          @'
+          import numpy as np
+          from flake_searcher.paths import DEFAULT_SAM2_CHECKPOINT
+          from flake_searcher.training.sam2_predictor import FastSAMPredictor
+          predictor = FastSAMPredictor("configs/sam2.1/sam2.1_hiera_s.yaml", str(DEFAULT_SAM2_CHECKPOINT))
+          frame = np.full((256, 320, 3), [91, 108, 220], np.uint8)
+          frame[80:160, 100:200] = [180, 94, 50]
+          predictor.set_image(frame)
+          overlay, mask = predictor.segment_points([(150, 120)])
+          assert overlay.shape == frame.shape and mask.shape == frame.shape[:2]
+          assert mask.any() and not mask.all()
+          print("CPU segmentation passed")
+          '@ | & $env:APP_PYTHON -I -
       - name: Exercise the full preview test suite
         if: matrix.build == 'preview' && !cancelled() && env.APP_PYTHON != ''
         env:
