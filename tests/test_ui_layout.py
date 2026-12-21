@@ -58,6 +58,8 @@ class ResponsiveMainWindowTests(unittest.TestCase):
         self.assertLessEqual(self.window.panel_width, 360)
 
         tab_bar = self.window.all_tabWidget.tabBar()
+        self.assertEqual([tab_bar.tabText(i) for i in range(tab_bar.count())],
+                         ["Stage", "Find", "Scan", "Train"])
         self.assertFalse(tab_bar.usesScrollButtons())
         for index in range(tab_bar.count()):
             with self.subTest(index=index):
@@ -235,15 +237,15 @@ assert handle_top_left.y() + window.move_mark_2.height() == frame_top_left.y()
 bar = window.all_tabWidget.tabBar()
 assert all(bar.rect().contains(bar.tabRect(i)) for i in range(bar.count()))
 for index, scroll_name in enumerate((
-    'manual_scroll_area', 'training_scroll_area',
-    'a_eye_settings_scroll_area', 'auto_scroll_area',
+    'manual_scroll_area', 'a_eye_settings_scroll_area',
+    'auto_scroll_area', 'training_scroll_area',
 )):
     window.all_tabWidget.setCurrentIndex(index)
     app.processEvents()
     tab = window.all_tabWidget.currentWidget()
     assert getattr(tab, scroll_name).horizontalScrollBar().maximum() == 0
 window.resize_capture_frame(QSize(320, 240))
-window.all_tabWidget.setCurrentIndex(3)
+window.all_tabWidget.setCurrentWidget(window.autoscan_tab)
 app.processEvents()
 assert window.image_frame.size() == QSize(320, 240)
 auto = window.autoscan_tab

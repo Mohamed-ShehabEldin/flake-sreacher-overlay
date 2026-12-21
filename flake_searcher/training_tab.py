@@ -1,9 +1,10 @@
 from PyQt5.QtWidgets import QWidget, QFileDialog
-from PyQt5.QtCore import QThread, pyqtSignal
+from PyQt5.QtCore import QEvent, QThread, Qt, pyqtSignal
 from PyQt5 import uic
 import shutil
 
 from .pipeline import AutoScanPipeline
+from .library import catalog, review_files, library_root
 from .paths import DEFAULT_SAM2_CHECKPOINT, ui_path
 from .ui_feedback import set_status
 
@@ -26,6 +27,8 @@ class PipelineWorker(QThread):
 
 
 class TrainingAiTab(QWidget):
+    use_model = pyqtSignal(str)
+
     def __init__(self):
         super().__init__()
         uic.loadUi(str(ui_path("train_ai_tab.ui")), self)
@@ -37,7 +40,7 @@ class TrainingAiTab(QWidget):
         self.hierapath_lineEdit.setText(DEFAULT_HIERA)
 
         # tooltips
-        self.savepath_lineEdit.setToolTip("Directory where datapoints/ folder and model.h5 will be saved.")
+        self.savepath_lineEdit.setToolTip("Directory for datapoints/ and versioned models/.")
         self.hierapath_lineEdit.setToolTip("Path to the SAM2 checkpoint file (sam2.1_hiera_small.pt).\nUsed by 'collect invalid' to segment flakes.")
         self.max_display_width_spin.setToolTip("Downscale images wider than this for display during invalid data collection.\nDoes not affect the saved data quality.")
         self.grid_sample_size_spin.setToolTip("Number of sample points along each axis when building the invalid datapoints grid.\nHigher = more datapoints, slower collection.")
@@ -52,13 +55,77 @@ class TrainingAiTab(QWidget):
         self.collect_invalid_btn.clicked.connect(self.collect_invalid)
         self.train_btn.clicked.connect(self.label_and_train)
         self.save_model_btn.clicked.connect(self.save_model)
+        self.new_review_btn.clicked.connect(lambda: self.review(True))
+        self.open_review_btn.clicked.connect(lambda: self.review(False))
+        self.reviews.installEventFilter(self)
+        self.training_method.installEventFilter(self)
+        self.training_method.currentIndexChanged.connect(self.update_method)
+        self.reviews.activated.connect(self.resume)
+        self.refresh_reviews()
+        self.set_expert(False)
+
+    def set_expert(self, enabled):
+        self.expert = enabled
+        self.training_method.setVisible(enabled)
+        self.update_method()
+
+    def update_method(self):
+        neural = self.expert and self.training_method.currentIndex() == 1
+        self.review_group.setVisible(not neural)
+        self.continue_group.setVisible(not neural)
+        self.review_group.setTitle("Review photos" if self.expert else "Colour model (.flake.json)")
+        for control in (self.workspace_group, self.samples_group, self.data_settings_group,
+                        self.training_settings_group, self.train_btn, self.save_model_btn):
+            control.setVisible(neural)
+        self.training_scroll_area.verticalScrollBar().setValue(0)
+        if neural:
+            self._set_status("Choose a workspace. Training saves a new .h5 file in its models folder.")
+        elif self.expert:
+            self._set_status("Colour models save in the models folder beside your review.")
+        else:
+            self._set_status("Models save in Flake Searcher → models in your home folder.")
+        self.training_status.setToolTip("" if self.expert else str(library_root() / "models"))
+
+    def eventFilter(self, obj, event):
+        if obj in (self.reviews, self.training_method) and event.type() == QEvent.Wheel:
+            event.ignore()
+            return True
+        return super().eventFilter(obj, event)
+
+    def refresh_reviews(self):
+        self.reviews.clear()
+        self.reviews.addItem("Choose a saved review…")
+        self.reviews.model().item(0).setEnabled(False)
+        for name, path in catalog(review_files()):
+            self.reviews.addItem(name, str(path))
+            self.reviews.setItemData(self.reviews.count()-1, str(path), Qt.ToolTipRole)
+        self.reviews.setVisible(self.reviews.count() > 1)
+
+    def resume(self, index):
+        path = self.reviews.itemData(index)
+        self.reviews.setCurrentIndex(0)
+        if path:
+            self.review(False, path)
+
+    def review(self, create, path=None):
+        from .review_dialog import open_review
+
+        auto = getattr(self.window(), "autoscan_tab", None)
+        if auto is not None and auto.worker is not None:
+            self._set_status("Wait for Auto Scan to finish before opening a review.", "warning")
+            return
+        selected = open_review(self, create, path)
+        self.refresh_reviews()
+        if selected:
+            self.use_model.emit(str(selected))
 
     def _set_status(self, text, state="neutral"):
         set_status(self.training_status, text, state)
 
     def _set_training_busy(self, busy):
-        self.train_btn.setEnabled(not busy)
-        self.save_model_btn.setEnabled(not busy)
+        for widget in (self.training_method, self.train_btn, self.save_model_btn, self.workspace_group,
+                       self.samples_group, self.review_group, self.continue_group):
+            widget.setEnabled(not busy)
 
     def pick_save_path(self):
         folder = QFileDialog.getExistingDirectory(self, "Select save directory")
@@ -102,7 +169,8 @@ class TrainingAiTab(QWidget):
         if message.startswith("error:"):
             self._set_status(f"Training failed — {message[6:].strip()}", "error")
         else:
-            self._set_status("Training complete. The model is ready to save.", "connected")
+            name = self.pipeline.model_path.name if self.pipeline else ""
+            self._set_status(f"Training complete. Open models/{name} in Find.", "connected")
         print(f"[TrainTab] {message}")
 
     def collect_valid(self):
@@ -123,7 +191,7 @@ class TrainingAiTab(QWidget):
         pipeline = self.get_pipeline()
         if not pipeline:
             return
-        folder = QFileDialog.getExistingDirectory(self, "Select folder with INVALID flake images")
+        folder = QFileDialog.getExistingDirectory(self, "Select photos to sample outside the SAM2 mask")
         if folder:
             self._set_status("Collecting invalid samples with SAM2…", "busy")
             try:
@@ -157,7 +225,8 @@ class TrainingAiTab(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, "Save model", "", "Model (*.h5)")
         if path:
             try:
-                shutil.copy(str(pipeline.model_path), path)
+                with pipeline.model_path.open("rb") as source, open(path, "xb") as destination:
+                    shutil.copyfileobj(source, destination)
             except Exception as error:
                 self._set_status(f"Could not save model — {error}", "error")
                 return

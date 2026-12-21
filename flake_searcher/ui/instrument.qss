@@ -12,11 +12,24 @@ QWidget#window_header {
 QLabel#window_title_label {
     color: #1f2933;
     font-weight: 600;
+    font-size: 14px;
 }
 
-QPushButton#minimize_btn,
-QPushButton#maximize_restore_btn,
-QPushButton#close_btn {
+QWidget#window_header QCheckBox {
+    color: #33424f;
+    font-size: 12px;
+    padding-right: 4px;
+}
+
+QFrame#control_panel QPushButton#new_review_btn,
+QFrame#control_panel QPushButton#check_an_img_btn:enabled {
+    background: #135d84;
+    color: white;
+    border-radius: 4px;
+    padding: 5px 8px;
+}
+
+QFrame#control_panel QWidget#window_header QPushButton {
     min-width: 30px;
     min-height: 26px;
     max-width: 30px;

@@ -19,22 +19,42 @@
       <layout class="QVBoxLayout" name="training_content_layout">
        <property name="spacing"><number>8</number></property>
        <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+       <item><widget class="QComboBox" name="training_method">
+        <property name="accessibleName"><string>Training method</string></property>
+        <item><property name="text"><string>Colour model (.flake.json)</string></property></item>
+        <item><property name="text"><string>Neural network (.h5)</string></property></item>
+       </widget></item>
+       <item><widget class="QGroupBox" name="review_group">
+        <property name="title"><string>Colour model (.flake.json)</string></property>
+        <layout class="QGridLayout" name="review_layout">
+         <item row="0" column="0" colspan="2"><widget class="QLabel" name="review_note"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>Confirm flakes in photos taken at one magnification. The model learns their colours. No SAM2 required.</string></property></widget></item>
+         <item row="1" column="0" colspan="2"><widget class="QPushButton" name="new_review_btn"><property name="text"><string>Choose training photos…</string></property></widget></item>
+        </layout>
+       </widget></item>
+       <item><widget class="QGroupBox" name="continue_group">
+        <property name="title"><string>Continue a review</string></property>
+        <layout class="QVBoxLayout" name="continue_layout">
+         <item><widget class="QComboBox" name="reviews"/></item>
+         <item><widget class="QPushButton" name="open_review_btn"><property name="text"><string>Open review (.review.json)…</string></property></widget></item>
+        </layout>
+       </widget></item>
        <item><widget class="QGroupBox" name="workspace_group">
-        <property name="title"><string>Training workspace</string></property>
+        <property name="title"><string>1. Workspace · full install</string></property>
         <layout class="QGridLayout" name="workspace_layout">
          <item row="0" column="0" colspan="2"><widget class="QLabel" name="label_20"><property name="text"><string>Save directory</string></property></widget></item>
          <item row="1" column="0"><widget class="QLineEdit" name="savepath_lineEdit"><property name="placeholderText"><string>Choose a workspace folder</string></property></widget></item>
          <item row="1" column="1"><widget class="QPushButton" name="savepath_btn"><property name="text"><string>Browse…</string></property></widget></item>
-         <item row="2" column="0" colspan="2"><widget class="QLabel" name="label_21"><property name="text"><string>SAM2 checkpoint</string></property></widget></item>
+         <item row="2" column="0" colspan="2"><widget class="QLabel" name="label_21"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>SAM2 (.pt) for Collect invalid only</string></property></widget></item>
          <item row="3" column="0"><widget class="QLineEdit" name="hierapath_lineEdit"/></item>
          <item row="3" column="1"><widget class="QPushButton" name="hierapath_btn"><property name="text"><string>Browse…</string></property></widget></item>
         </layout>
        </widget></item>
        <item><widget class="QGroupBox" name="samples_group">
-        <property name="title"><string>Collect samples</string></property>
-        <layout class="QHBoxLayout" name="samples_layout">
-         <item><widget class="QPushButton" name="collect_valid_btn"><property name="text"><string>Collect valid</string></property></widget></item>
-         <item><widget class="QPushButton" name="collect_invalid_btn"><property name="text"><string>Collect invalid</string></property></widget></item>
+        <property name="title"><string>2. Collect examples</string></property>
+        <layout class="QGridLayout" name="samples_layout">
+         <item row="0" column="0" colspan="2"><widget class="QLabel" name="samples_note"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>Valid saves clicked flake pixels. Invalid saves points outside the SAM2 mask. Cover all targets before saving.</string></property></widget></item>
+         <item row="1" column="0"><widget class="QPushButton" name="collect_valid_btn"><property name="text"><string>Collect valid</string></property></widget></item>
+         <item row="1" column="1"><widget class="QPushButton" name="collect_invalid_btn"><property name="text"><string>Collect invalid</string></property></widget></item>
         </layout>
        </widget></item>
        <item><widget class="QGroupBox" name="data_settings_group">
@@ -64,10 +84,10 @@
      </widget>
     </widget>
    </item>
-   <item><widget class="QLabel" name="training_status"><property name="text"><string>Ready — choose a workspace to begin.</string></property><property name="wordWrap"><bool>true</bool></property><property name="statusState" stdset="0"><string>neutral</string></property></widget></item>
+   <item><widget class="QLabel" name="training_status"><property name="text"><string>Your photos stay unchanged. New models appear in Find.</string></property><property name="wordWrap"><bool>true</bool></property><property name="statusState" stdset="0"><string>neutral</string></property></widget></item>
    <item><layout class="QHBoxLayout" name="training_actions_layout">
     <item><widget class="QPushButton" name="train_btn"><property name="text"><string>Label and train</string></property></widget></item>
-    <item><widget class="QPushButton" name="save_model_btn"><property name="text"><string>Save model</string></property></widget></item>
+    <item><widget class="QPushButton" name="save_model_btn"><property name="text"><string>Export copy…</string></property></widget></item>
    </layout></item>
   </layout>
  </widget>

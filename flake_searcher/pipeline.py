@@ -8,10 +8,14 @@ PyTorch, scikit-learn, or SAM2.
 import json
 from pathlib import Path
 
+from .library import objective_from_name
+
 
 class AutoScanPipeline:
     def __init__(self, save_dir: str | None = None):
         self._model = None
+        self.active_path = None
+        self.clear_second()
         self.save_dir = None
         self.datapoints_dir = None
         self.true_json = None
@@ -87,18 +91,23 @@ class AutoScanPipeline:
             raise FileNotFoundError(f"Run label() first — {self.final_json} not found.")
 
         from .training.model import train as train_model
+        from .local_detector import version_name
 
         with self.final_json.open("r", encoding="utf-8") as handle:
             data = json.load(handle)
         print("[AutoScan] Training model …")
+        versions = self.save_dir / "models"
+        versions.mkdir(exist_ok=True)
+        new_path = versions / f"model-{version_name()}.h5"
         train_model(
             data,
             epochs=epochs,
             batch_size=batch_size,
             test_size=test_size,
             patience=patience,
-            output_path=self.model_path,
+            output_path=new_path,
         )
+        self.model_path = new_path
         print(f"[AutoScan] Model saved → {self.model_path}")
 
     def load_model(self):
@@ -107,11 +116,49 @@ class AutoScanPipeline:
             raise FileNotFoundError(f"Model file not found: {self.model_path}")
         self.load_model_from_path(self.model_path)
 
-    def load_model_from_path(self, path: str | Path):
-        from tensorflow import keras
+    def clear_second(self):
+        self.second_model = None
+        self.second_path = None
 
+    @staticmethod
+    def _objective(model, path):
+        from .local_detector import LocalDetector
+
+        if isinstance(model, LocalDetector):
+            if model.data.get("objective"):
+                return str(model.data["objective"])
+            name = model.data["target"]
+        else:
+            name = path.stem
+        return objective_from_name(name)
+
+    def load_model_from_path(self, path: str | Path, *, second=False):
         model_path = Path(path).expanduser().resolve()
-        self._model = keras.models.load_model(str(model_path), compile=False)
+        if second and self._model is None:
+            raise ValueError("Choose the first model before adding another.")
+        other, other_path = ((self._model, self.active_path) if second else
+                             (self.second_model, self.second_path))
+        if model_path == other_path:
+            raise ValueError("Choose two different models.")
+        if model_path.name.lower().endswith(".flake.json"):
+            from .local_detector import LocalDetector
+
+            model = LocalDetector.load(model_path)
+        elif model_path.suffix.lower() == ".h5":
+            from tensorflow import keras
+
+            model = keras.models.load_model(str(model_path), compile=False)
+        else:
+            raise ValueError("Choose a .flake.json or .h5 model.")
+        if other is not None:
+            a = self._objective(model, model_path)
+            b = self._objective(other, other_path)
+            if a and b and a != b:
+                raise ValueError("Use the same magnification for both models. Remove B to switch objectives.")
+        if second:
+            self.second_model, self.second_path = model, model_path
+        else:
+            self._model, self.active_path = model, model_path
         print(f"[AutoScan] Model loaded ← {model_path}")
 
     def test(self, image_path, ratio=14, batch_size=4096, radius=5, thickness=-1):
@@ -120,6 +167,15 @@ class AutoScanPipeline:
             raise RuntimeError("Load a model first with load_model() or load_model_from_path().")
 
         from .detector import test_grid_batched
+        from .local_detector import LocalDetector
+
+        if self.second_model is not None:
+            from .dual_detector import detect_pair
+
+            return detect_pair(image_path, (self._model, self.second_model), ratio, batch_size, radius)
+
+        if isinstance(self._model, LocalDetector):
+            return self._model.test(image_path, ratio, radius)
 
         print("[AutoScan] Running inference ...")
         cls_mat, img_disp, stats = test_grid_batched(

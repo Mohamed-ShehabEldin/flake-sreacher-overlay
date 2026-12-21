@@ -37,8 +37,24 @@ class AnalysisTabsUiTests(unittest.TestCase):
         )
         self.assertEqual(tab.training_scroll_area.horizontalScrollBar().maximum(), 0)
         self.assertTrue(tab.training_status.wordWrap())
+        self.assertFalse(tab.train_btn.isVisibleTo(tab))
+        self.assertFalse(tab.save_model_btn.isVisibleTo(tab))
+        self.assertTrue(tab.review_group.isVisibleTo(tab))
+        self.assertFalse(tab.training_method.isVisibleTo(tab))
+        self.assertIn(".flake.json", tab.review_group.title())
+        tab.set_expert(True)
+        self.assertTrue(tab.training_method.isVisibleTo(tab))
+        self.assertFalse(tab.workspace_group.isVisibleTo(tab))
+        tab.training_method.setCurrentIndex(1)
+        self.assertFalse(tab.review_group.isVisibleTo(tab))
+        self.assertFalse(tab.continue_group.isVisibleTo(tab))
+        self.assertTrue(tab.workspace_group.isVisibleTo(tab))
+        self.assertIn("Collect invalid only", tab.label_21.text())
         self.assertTrue(tab.train_btn.isVisibleTo(tab))
         self.assertTrue(tab.save_model_btn.isVisibleTo(tab))
+        tab.set_expert(False)
+        self.assertTrue(tab.review_group.isVisibleTo(tab))
+        self.assertFalse(tab.workspace_group.isVisibleTo(tab))
         tab.close()
 
     def test_training_completion_and_failure_are_visible_and_restore_actions(self):
@@ -73,6 +89,9 @@ class AnalysisTabsUiTests(unittest.TestCase):
         self.assertTrue(tab.info.wordWrap())
         self.assertTrue(tab.info.isVisibleTo(tab))
         self.assertTrue(tab.graphicsView.isVisibleTo(tab))
+        self.assertTrue(tab.chose_model_btn.isVisibleTo(tab))
+        for extension in (".flake.json", ".h5"):
+            self.assertIn(extension, tab.chose_model_btn.text())
         tab.close()
 
     def test_a_eye_errors_are_visible_and_restore_actions(self):
@@ -81,6 +100,8 @@ class AnalysisTabsUiTests(unittest.TestCase):
         self.assertIn("model", tab.info.text().lower())
         self.assertEqual(tab.info.property("statusState"), "warning")
 
+        tab.pipeline._model = object()
+        tab.refresh_models()
         tab._set_busy(True)
         tab._on_inference_error("bad image")
         self.assertTrue(tab.check_an_img_btn.isEnabled())

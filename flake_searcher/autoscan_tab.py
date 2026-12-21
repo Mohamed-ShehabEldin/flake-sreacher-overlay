@@ -1,13 +1,15 @@
-from PyQt5.QtWidgets import QWidget, QFileDialog
-from PyQt5.QtCore import QThread, pyqtSignal, QTimer
+from PyQt5.QtWidgets import QWidget, QFileDialog, QLabel
+from PyQt5.QtCore import QThread, pyqtSignal, QTimer, Qt
 from PyQt5 import uic
 import os
 import cv2
 import time
 from collections import deque
+from copy import copy
 
 from .motion_controller import MotionController, MotionError, MotionWorker
 from .paths import ui_path
+from .library import display_name
 from .ui_feedback import set_status
 
 CONTINUOUS_STEPS = 100
@@ -37,7 +39,9 @@ class ScanWorker(QThread):
         super().__init__()
         self.mc                  = mc
         self.image_frame_manager = image_frame_manager
-        self.pipeline            = pipeline
+        # Snapshot the selected model reference, including an empty selection.
+        # Choosing another file in Find only affects subsequent scans.
+        self.pipeline            = copy(pipeline)
         self.fast_axis           = fast_axis
         self.fast_n              = fast_n
         self.fast_angle          = fast_angle
@@ -104,6 +108,7 @@ class ScanWorker(QThread):
                         continue
 
                     # AI inference — always run if model is loaded (to get flake_size)
+                    tag = ""
                     flake_found = False
                     flake_size  = 0
                     if self.pipeline._model is not None:
@@ -116,13 +121,15 @@ class ScanWorker(QThread):
                             )
                             flake_size  = stats['filtered']
                             flake_found = flake_size > 0
+                            if stats.get("matches"):
+                                tag = "_" + stats["matches"]
                         except Exception as e:
                             self.step_done.emit({'error': f"Inference: {e}", 'done': done,
                                                   'total': total, 'slow_i': slow_i,
                                                   'fast_j': fast_j, 'x': x, 'y': y, 'z': z})
 
                     if self.save_all or flake_found:
-                        stem = f"s{flake_size:03d}_x{x}_y{y}_z{z}"
+                        stem = f"s{flake_size:03d}{tag}_x{x}_y{y}_z{z}"
                         path = _unique_path(self.save_folder, stem)
                         cv2.imwrite(path, bgr)
 
@@ -211,6 +218,24 @@ class AutoScan(QWidget):
         self.stop_btn.setEnabled(False)
         self.scan_progress.setRange(0, 1)
         self.scan_progress.setValue(0)
+        self.detector_label = QLabel()
+        self.detector_label.setWordWrap(True)
+        self.detector_label.setTextFormat(Qt.PlainText)
+        self.output_layout.addWidget(self.detector_label, 2, 0, 1, 2)
+
+    def show_detector(self):
+        pipeline = self.worker.pipeline if self.worker else self.a_eye_tab.pipeline
+        path = pipeline.active_path
+        if pipeline.second_path:
+            self.detector_label.setText(
+                f"A · {display_name(path)}\nB · {display_name(pipeline.second_path)}\n"
+                "Either model counts as a match.")
+            self.detector_label.setToolTip(f"{path}\n{pipeline.second_path}")
+            return
+        self.detector_label.setText(
+            f"Model · {display_name(path)}" if path else
+            "No model selected. All frames will be saved. Select a model in Find to filter.")
+        self.detector_label.setToolTip(str(path or ""))
 
     def _set_scan_status(self, text, state="neutral"):
         set_status(self.scan_info, text, state)
@@ -429,7 +454,7 @@ class AutoScan(QWidget):
     def start_scan(self):
         mc = self._require_controller()
         if mc is None:
-            print("[AutoScan] No live motion controller — connect from the Manual tab first.")
+            print("[AutoScan] No live motion controller — connect from the Stage tab first.")
             return
         if self.worker is not None:
             self._set_scan_status("A scan is already running.", "warning")
@@ -449,7 +474,7 @@ class AutoScan(QWidget):
         save_all  = self.save_all_rad.isChecked()
 
         if not save_all and self.a_eye_tab.pipeline._model is None:
-            print("[AutoScan] No model loaded in A-Eye tab — switching to save all frames.")
+            print("[AutoScan] No model loaded in Find tab — switching to save all frames.")
             save_all = True
 
         if fast_axis == 'x':
@@ -459,7 +484,7 @@ class AutoScan(QWidget):
             fast_n, fast_angle, fast_speed = self.y_multible.value(), self.y_angle_bx.value(), self.y_speed_bx.value()
             slow_n, slow_angle, slow_speed = self.x_multible.value(), self.x_angle_bx.value(), self.x_speed_bx.value()
 
-        # read inference params from A-Eye tab
+        # read inference params from Find tab
         ratio      = self.a_eye_tab.ratio_spin.value()
         batch_size = self.a_eye_tab.pred_batch_size_spin.value()
         radius     = self.a_eye_tab.radius_spin.value()
@@ -529,6 +554,7 @@ class AutoScan(QWidget):
             mc.release_exclusive(self._scan_owner)
         self._scan_owner = None
         self.worker = None
+        self.show_detector()
         self.manual_tab.set_scan_active(False)
         self._set_jogging_enabled(True)
         self.start_btn.setEnabled(True)

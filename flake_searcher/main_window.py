@@ -1,4 +1,4 @@
-from PyQt5.QtWidgets import QApplication, QMainWindow, QStyle, QTabWidget
+from PyQt5.QtWidgets import QApplication, QCheckBox, QMainWindow, QStyle, QTabWidget
 from PyQt5 import uic
 import sys
 from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
@@ -42,10 +42,17 @@ class MainWindow(QMainWindow):
         self.ai_tab       = TrainingAiTab()
         self.A_Eye_Tab    = A_Eye_Tab(self.image_frame_manager)
         self.autoscan_tab = AutoScan(self.manual_tab, self.image_frame_manager, self.A_Eye_Tab)
-        self.tab_widget.addTab(self.manual_tab,    "Manual")
+        self.tab_widget.addTab(self.manual_tab,    "Stage")
+        self.tab_widget.addTab(self.A_Eye_Tab,     "Find")
+        self.tab_widget.addTab(self.autoscan_tab,  "Scan")
         self.tab_widget.addTab(self.ai_tab,        "Train")
-        self.tab_widget.addTab(self.A_Eye_Tab,     "A-Eye")
-        self.tab_widget.addTab(self.autoscan_tab,  "Auto")
+        self.expert = QCheckBox("Expert")
+        self.expert.setToolTip("Show manual training, detector settings and extra stage controls")
+        self.window_header_layout.insertWidget(2, self.expert)
+        self.expert.toggled.connect(self.set_expert)
+        self.ai_tab.use_model.connect(self.use_model)
+        self.tab_widget.currentChanged.connect(self.refresh_library)
+        self.set_expert(False)
 
         self._normal_geometry = QRect()
         self._normal_capture_size = QSize(INITIAL_CAPTURE_FRAME_SIZE)
@@ -66,6 +73,29 @@ class MainWindow(QMainWindow):
 
         self.show()
         self._show_external_move_handle()
+
+    def set_expert(self, enabled):
+        self.ai_tab.set_expert(enabled)
+        self.A_Eye_Tab.set_expert(enabled)
+        self.manual_tab.move_to_group.setVisible(enabled)
+        self.manual_tab.z_axis_group.setVisible(enabled or self.manual_tab._supports_axis("Z"))
+        # Keep speed, step, count, scan pattern and all safety controls visible.
+        for name in ("xm", "xp", "xmm", "xpp", "xmmm", "xppp",
+                     "ym", "yp", "ymm", "ypp", "ymmm", "yppp"):
+            getattr(self.autoscan_tab, name).setVisible(enabled)
+
+    def refresh_library(self):
+        current = self.tab_widget.currentWidget()
+        if current is self.A_Eye_Tab:
+            current.refresh_models()
+        elif current is self.ai_tab:
+            current.refresh_reviews()
+        elif current is self.autoscan_tab:
+            current.show_detector()
+
+    def use_model(self, path):
+        self.tab_widget.setCurrentWidget(self.A_Eye_Tab)
+        self.A_Eye_Tab.select_model(path)
 
     def _configure_panel(self):
         self.setStyleSheet(ui_path("instrument.qss").read_text(encoding="utf-8"))

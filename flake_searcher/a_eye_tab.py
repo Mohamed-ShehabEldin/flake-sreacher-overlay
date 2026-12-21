@@ -8,6 +8,7 @@ import os
 import shutil
 
 from .pipeline import AutoScanPipeline
+from .library import catalog, model_files, model_folders, model_format, display_name, objective_from_name
 from .image_frame_manager import ImageFrameManager
 from .paths import ui_path
 from .ui_feedback import set_status
@@ -80,7 +81,8 @@ class FolderInferenceWorker(QThread):
                 if flake_size <= 0:
                     continue
 
-                new_name = f"s{flake_size:03d}_{name}"
+                tag = f"_{stats['matches']}" if stats.get("matches") else ""
+                new_name = f"s{flake_size:03d}{tag}_{name}"
                 save_path = os.path.join(output_folder, new_name)
                 shutil.copy2(path, save_path)
                 saved_files += 1
@@ -112,6 +114,79 @@ class A_Eye_Tab(QWidget):
         self.check_an_img_btn.clicked.connect(self.check_image)
         self.check_current_win_btn.clicked.connect(self.check_current_window)
         self.check_fldr_btn.clicked.connect(self.check_folder)
+        self.models.installEventFilter(self)
+        self.second_models.installEventFilter(self)
+        self.second_models.activated.connect(self.choose_second)
+        self.models.activated.connect(self.choose_entry)
+        self.refresh_models()
+        self.set_expert(False)
+
+    def set_expert(self, enabled):
+        self.expert = enabled
+        self.a_eye_settings_scroll_area.setMinimumHeight(0 if enabled else 302)
+        for control in (self.detector_settings_group, self.chose_model_lineEdit,
+                        self.check_fldr_btn):
+            control.setVisible(enabled)
+        self.inspection_layout.addWidget(self.check_an_img_btn, 0, 0, 1, 1 if enabled else 2)
+
+    def refresh_models(self):
+        active = self.pipeline.active_path
+        files = model_files()
+        second = self.pipeline.second_path
+        for path in (active, second):
+            if path and path not in files:
+                files.insert(0, path)
+        self.second_models.setVisible(bool(active))
+        self.second_models.clear()
+        self.second_models.addItem("Remove model B" if second else "Add second model (optional)")
+        self.second_models.setToolTip(str(second) if second else "Search for either target in the same frame.")
+        self.model_group.setTitle("1. Search with two models" if second else "1. Choose a model")
+        self.chose_model_btn.setText("Open file for A…" if second else "Open file (.flake.json or .h5)…")
+        self.models.clear()
+        self.models.addItem("Select a saved model…")
+        self.models.model().item(0).setEnabled(False)
+        objective = objective_from_name(display_name(active)) if active else None
+        for name, path in catalog(files):
+            compatible = not objective or objective_from_name(name) in (None, objective)
+            if path != active and (compatible or path == second):
+                self.second_models.addItem(("B · " if second else "") + name, str(path))
+                index = self.second_models.count() - 1
+                self.second_models.setItemData(index, str(path), Qt.ToolTipRole)
+                if path == second:
+                    self.second_models.setCurrentIndex(index)
+            if path == second or (second and not compatible and path != active):
+                continue
+            self.models.addItem(("A · " if second else "") + name, str(path))
+            self.models.setItemData(self.models.count()-1, str(path), Qt.ToolTipRole)
+            if path == active:
+                self.models.setCurrentIndex(self.models.count()-1)
+        self.second_models.addItem("Open second file (.flake.json or .h5)…")
+        folders = model_folders()
+        locations = "Local model folders\n" + "\n".join(str(folder) for folder in folders)
+        self.models.setToolTip(str(active) if active else locations)
+        self.fixed_model_note.setToolTip(str(active) if active else locations)
+        if active:
+            origin = folders.get(active.parent, "Opened file")
+            note = f"{origin} · {model_format(active)}"
+            if second:
+                note = f"A {model_format(active)} · B {model_format(second)}"
+            self.fixed_model_note.setText(note)
+        else:
+            self.fixed_model_note.setText("Models on this computer")
+        self.inspection_group.setEnabled(self.pipeline._model is not None)
+
+    def choose_entry(self, index):
+        path = self.models.itemData(index)
+        if path:
+            self.select_model(path)
+
+    def choose_second(self, index):
+        if index == 0:
+            self.select_model(None, second=True)
+        elif self.second_models.itemData(index):
+            self.select_model(self.second_models.itemData(index), second=True)
+        else:
+            self.load_model(second=True)
 
     def _set_status(self, text, state="neutral"):
         set_status(self.info, text, state)
@@ -119,6 +194,8 @@ class A_Eye_Tab(QWidget):
     def _set_busy(self, busy):
         for button in (
             self.chose_model_btn,
+            self.models,
+            self.second_models,
             self.check_an_img_btn,
             self.check_current_win_btn,
             self.check_fldr_btn,
@@ -126,6 +203,9 @@ class A_Eye_Tab(QWidget):
             button.setEnabled(not busy)
 
     def eventFilter(self, obj, event):
+        if obj in (self.models, self.second_models) and event.type() == QEvent.Wheel:
+            event.ignore()
+            return True
         if obj is self.graphicsView.viewport():
             if event.type() == QEvent.MouseButtonDblClick:
                 self._open_fullsize()
@@ -142,7 +222,7 @@ class A_Eye_Tab(QWidget):
         if self._last_pixmap is None:
             return
         dlg = QDialog(self)
-        dlg.setWindowTitle("A-Eye Result — full size")
+        dlg.setWindowTitle("Find · Full size")
         dlg.resize(900, 700)
         label = QLabel()
         label.setPixmap(self._last_pixmap)
@@ -154,17 +234,38 @@ class A_Eye_Tab(QWidget):
         dlg.setLayout(layout)
         dlg.show()
 
-    def load_model(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Select model", "", "Model (*.h5)")
+    def load_model(self, *, second=False):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open a trusted detector", self.chose_model_lineEdit.text(),
+            "Flake Searcher models (*.flake.json *.h5);;Colour models (*.flake.json);;Neural networks (*.h5)")
         if path:
-            self.chose_model_lineEdit.setText(path)
-            try:
-                self.pipeline.load_model_from_path(path)
-                self._set_status(f"Model loaded: {os.path.basename(path)}", "connected")
-                print(f"[A-Eye] Model loaded ← {path}")
-            except Exception as e:
-                self._set_status(f"Model load failed — {e}", "error")
-                print(f"[A-Eye] Error loading model: {e}")
+            self.select_model(path, second=second)
+        else:
+            self.refresh_models()
+
+    def select_model(self, path, *, second=False):
+        if self.worker and self.worker.isRunning():
+            self.refresh_models()
+            self._set_status("Wait for the current check to finish before switching.", "warning")
+            return
+        try:
+            if second and path is None:
+                self.pipeline.clear_second()
+            else:
+                self.pipeline.load_model_from_path(path, second=second)
+            if not second:
+                self.chose_model_lineEdit.setText(str(path))
+                self.chose_model_lineEdit.setToolTip(str(path))
+            self._last_pixmap = None
+            self.graphicsView.setScene(None)
+            if self.pipeline.second_path:
+                message = "Find either target. Green = A, magenta = B, yellow = both."
+            else:
+                message = f"{display_name(self.pipeline.active_path)} ready. Test a known photo first."
+            self._set_status(message, "connected")
+        except Exception as e:
+            self._set_status(f"Selection unchanged. Model load failed — {e}", "error")
+        self.refresh_models()
 
     def _get_params(self):
         return (
@@ -187,6 +288,9 @@ class A_Eye_Tab(QWidget):
         self.worker.start()
 
     def check_image(self):
+        if self.pipeline._model is None:
+            self._set_status("Choose a model above before selecting a photo.", "warning")
+            return
         path, _ = QFileDialog.getOpenFileName(self, "Select image", "", "Images (*.png *.jpg *.tif *.bmp)")
         if path:
             self._run_inference(path)
@@ -226,17 +330,37 @@ class A_Eye_Tab(QWidget):
 
         self._last_pixmap = pixmap
 
-        scene = QGraphicsScene()
-        scene.addPixmap(pixmap)
-        self.graphicsView.setScene(scene)
+        self._scene = QGraphicsScene()
+        self._scene.addPixmap(pixmap)
+        self.graphicsView.setScene(self._scene)
         self._fit_result()
 
+        if "per_model" in stats:
+            a, b = stats["per_model"]
+            shared = stats["overlap"]
+            message = (f"A · {a-shared} green   B · {b-shared} magenta\n"
+                       f"Both · {shared} yellow   Total · {stats['filtered']} points")
+            self._set_busy(False)
+            self._set_status(message if a or b else "Neither model found a match.", "connected")
+            return
+
+        regions = f"{stats['regions']} regions  |  " if 'regions' in stats else ""
+        if stats.get("largest_bbox"):
+            _, _, width, height = stats["largest_bbox"]
+            regions += f"Largest (white box) ~{width} × {height} px  |  "
         info_text = (
-            f"flakes: {stats['filtered']}  (raw: {stats['raw']})  |  "
+            f"{regions}points: {stats['filtered']}  (raw: {stats['raw']})  |  "
             f"{stats['h']}x{stats['w']}px  |  "
             f"bg: {stats['bg']}  |  "
             f"{stats['elapsed']:.1f}s"
         )
+        if not self.expert:
+            if not stats['filtered']:
+                info_text = "No matching regions found."
+            elif 'regions' in stats:
+                info_text = f"{stats['regions']} candidate regions in green. White marks the largest."
+            else:
+                info_text = "Matching points are marked in green."
         self._set_busy(False)
         self._set_status(info_text, "connected")
         print(f"[A-Eye] {info_text}")

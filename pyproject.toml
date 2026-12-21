@@ -42,4 +42,4 @@ flake-searcher = "flake_searcher.main_window:main"
 include = ["flake_searcher*"]
 
 [tool.setuptools.package-data]
-flake_searcher = ["ui/*.ui"]
+flake_searcher = ["ui/*.ui", "ui/*.qss"]

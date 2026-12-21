@@ -2,7 +2,7 @@
 
 Flake Searcher Overlay is a transparent PyQt5 overlay for a manual microscope.
 It controls an Arduino-driven X/Y stage, captures the microscope view, runs a
-small TensorFlow flake detector, and supports normal or zigzag raster scans.
+local colour or TensorFlow detector, and supports normal or zigzag raster scans.
 
 > Work in progress. Test motion with the stage clear of obstructions and keep
 > the physical power/disconnect control accessible.
@@ -15,8 +15,9 @@ Install Miniconda, select its base Python in VS Code, and run:
 python deploy_flake_searcher.py
 ```
 
-Choose **full installation** for detector training and SAM2, or **microscope
-runtime only** for stage control, capture, Auto Scan, and detector inference.
+Choose **microscope runtime only** for local flake review, colour model training,
+stage control, capture, Auto Scan and inference. Choose **full installation**
+to also train the original TensorFlow network and use SAM2.
 The deployer creates or updates an isolated Conda environment named
 `flake-searcher`, installs the locked packages automatically, downloads and
 verifies SAM2 assets when needed, and displays the exact interpreter to select
@@ -35,9 +36,38 @@ python deploy_flake_searcher.py --setup full --preview
 See [Installation](docs/INSTALLATION.md) for platform requirements and
 troubleshooting.
 
+## Local review and fixed models
+
+No AI service account, API key or cloud upload is needed. The app starts in
+beginner mode.
+
+- **Stage** connects and positions the microscope. Skip this for saved photos.
+- **Find** lets you choose a named model and test a photo or microscope view.
+  Use **Open file (.flake.json or .h5)** for a trusted model stored elsewhere.
+- **Scan** keeps the model or pair chosen at the start for the entire scan.
+- **Train** is optional. Choose training photos for a new target or continue
+  a saved review. Confirm the flakes, then select **Train and save**.
+  **Use in Find** explicitly activates the saved version.
+
+For a first test, select **Graphene monolayer · 5×** in **Find**, then
+**Add second model (optional) → Graphene gate · 5×**. Select **Test photo**.
+Green marks A, magenta marks B and yellow marks overlap. Either target can
+trigger a save. Start with **Save all frames** to check for misses.
+
+The [eight experimental starters](models/starters/README.md) cover graphene
+monolayer, graphene gate, thin hBN and hBN gate at 5× and 100×. Check the
+candidates yourself. These colours cannot verify thickness or gate suitability.
+
+Turn on **Expert** in the header for detector parameters, extra stage controls
+and model comparisons. In **Train**, the method selector separates colour
+training from the original **Neural network (.h5)** workflow.
+The app never retrains or switches models automatically.
+
+See [Local training and transfer](docs/TRAINING.md) for instructions and limitations.
+
 ## Stage behavior
 
-- Select the serial port and connect from the Manual tab before moving.
+- Select the serial port and connect from the Stage tab before moving.
 - X/Y speed and motion commands execute as one serialized transaction.
 - Software coordinates change only after an exact firmware acknowledgement.
 - A timeout, malformed reply, disconnect, or serial error makes the displayed
@@ -48,7 +78,7 @@ troubleshooting.
   advertises X/Y only, so Z controls are disabled and no Z command is sent.
 
 Normal and zigzag raster geometry, direction conventions, first-frame capture,
-capture behavior, saving modes, and filenames are unchanged from the stabilized
+capture behavior, saving modes, and single-model filenames are unchanged from the stabilized
 application.
 
 ## Hardware
@@ -70,7 +100,8 @@ The unchanged sketch is at
 
 - `flake_searcher/`: runtime application and UI resources.
 - `flake_searcher/training/`: lazily imported training and SAM2 helpers.
-- `models/detector/`: the six tracked detector models.
+- `models/detector/` contains the six original Keras detectors.
+- `models/starters/` contains eight portable colour detectors.
 - `firmware/stage_controller/`: current X/Y controller firmware.
 - `research/`: preserved historical code, experiments, and reference data.
 - `tests/`: hardware-independent stage, scan, packaging, detector, and deployer tests.
