@@ -18,6 +18,10 @@ local colour or TensorFlow detector, and supports normal or zigzag raster scans.
    version-specific Conda environment and opens the app. Use the same file
    next time. The selected version works offline.
 
+Already using v0.3.0? Open **Choose version.cmd** and select **v0.4.0**.
+After setup, close the app and run **Check Windows.cmd** in the new deploy
+folder to check the installed software without moving the stage.
+
 Use **Choose version.cmd** on Windows or `python launcher.py --choose` to
 switch releases. See [Launcher instructions](deploy/README.md) for options.
 

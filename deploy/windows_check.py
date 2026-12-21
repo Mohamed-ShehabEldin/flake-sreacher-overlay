@@ -39,6 +39,7 @@ def main():
         for slot, target in enumerate(("gr-monolayer-5x", "gr-good_for_gate-5x")):
             path = PROJECT_ROOT / "models/starters" / (target + ".flake.json")
             find.select_model(str(path), second=bool(slot))
+            assert find.info.property("statusState") == "connected", find.info.text()
         app.processEvents()
         assert find.pipeline.second_model is not None, find.info.text()
         image = np.full((401, 607, 3), [91, 108, 220], np.uint8)

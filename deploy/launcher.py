@@ -89,6 +89,10 @@ def extract(data, item, commit, folder):
             raise ValueError("Unpacked release is too large.")
         seen = set()
         for entry in archive.infolist():
+            # On Windows zipfile converts backslashes to slashes on read.
+            # Check the stored name before accepting its normalized version.
+            if entry.orig_filename != entry.filename:
+                raise ValueError("Unexpected filename normalization in the release archive.")
             name = entry.filename.rstrip("/")
             parts = name.split("/")
             if (any(p in ("", ".", "..") or p.endswith((" ", ".")) or

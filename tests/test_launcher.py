@@ -6,7 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from deploy import launcher
 import deploy_flake_searcher as setup
@@ -25,7 +25,11 @@ def archive(extra=None):
                      "requirements/full.lock.txt", "requirements/runtime.lock.txt"):
             z.writestr(name, "")
         if extra:
-            z.writestr(extra, "")
+            # Bypass the writer's OS-specific slash conversion to test the
+            # exact same archive bytes on Windows, macOS and Linux.
+            entry = ZipInfo()
+            entry.filename = extra
+            z.writestr(entry, "")
     return data.getvalue()
 
 

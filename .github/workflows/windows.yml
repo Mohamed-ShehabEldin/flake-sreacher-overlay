@@ -4,6 +4,8 @@ on:
   push:
     branches: [codex/windows-compatibility, main]
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [preview, full, v0.3.0]
+        build: ${{ fromJSON(github.event_name == 'release' && '["published"]' || '["preview","full","published"]') }}
     defaults:
       run:
         shell: pwsh
@@ -31,27 +33,43 @@ jobs:
           "CONDA_PYTHON_EXE=$env:CONDA\python.exe" >> $env:GITHUB_ENV
           "CONDA_EXE=$env:CONDA\Scripts\conda.exe" >> $env:GITHUB_ENV
           & "$env:CONDA\python.exe" -c "import platform; print(platform.platform(), platform.machine())"
-      - name: Install the checkout into a fresh environment
-        if: matrix.build != 'v0.3.0'
+      - name: Install the full checkout in a fresh environment
+        if: matrix.build == 'full'
         run: |
-          $profile = if ('${{ matrix.build }}' -eq 'full') { 'full' } else { 'runtime' }
-          & $env:CONDA_PYTHON_EXE -u deploy_flake_searcher.py --setup $profile
+          & $env:CONDA_PYTHON_EXE -u deploy_flake_searcher.py --setup full
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "APP_ROOT=$pwd" >> $env:GITHUB_ENV
-      - name: Run the public launcher from a folder with spaces
-        if: matrix.build == 'v0.3.0'
+      - name: Build and stage the preview ZIPs from this commit
+        if: matrix.build == 'preview'
         run: |
-          $zip = "$env:RUNNER_TEMP\launcher.zip"
+          & $env:CONDA_PYTHON_EXE tools/package_release.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = Get-ChildItem dist -Directory | Select-Object -First 1 -ExpandProperty Name
+          $app = "$HOME\Flake Searcher\app\$version"
+          Expand-Archive -LiteralPath "dist\$version\Flake-Searcher-$version.zip" -DestinationPath $app
+          Copy-Item "dist\$version\Flake-Searcher-Deploy.zip" "$env:RUNNER_TEMP\launcher.zip"
+          "TEST_TAG=$version" >> $env:GITHUB_ENV
+      - name: Download the public launcher
+        if: matrix.build == 'published'
+        run: |
+          Invoke-WebRequest 'https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/latest/download/Flake-Searcher-Deploy.zip' -OutFile "$env:RUNNER_TEMP\launcher.zip"
+      - name: Install with the Windows launcher and reopen offline
+        if: matrix.build != 'full'
+        run: |
           $dest = "$env:RUNNER_TEMP\Lab PC"
-          Invoke-WebRequest 'https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/releases/download/v0.3.0/Flake-Searcher-Deploy.zip' -OutFile $zip
-          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\launcher.zip" -DestinationPath $dest
           $cmd = "$dest\deploy\Start Flake Searcher.cmd"
-          & $cmd --version v0.3.0 --install-only
+          $flags = @('--install-only')
+          if ($env:TEST_TAG) { $flags += @('--version', $env:TEST_TAG) }
+          & $cmd @flags
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:HTTPS_PROXY = 'http://127.0.0.1:1'
           & $cmd --install-only
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "APP_ROOT=$HOME\Flake Searcher\app\v0.3.0" >> $env:GITHUB_ENV
+          $tag = (Get-Content "$HOME\Flake Searcher\app\current.txt" -Raw).Trim()
+          if ($env:GITHUB_EVENT_NAME -eq 'release' -and $tag -ne $env:GITHUB_REF_NAME) { throw "Installed $tag instead of $env:GITHUB_REF_NAME" }
+          "APP_ROOT=$HOME\Flake Searcher\app\$tag" >> $env:GITHUB_ENV
+          "TEST_TAG=$tag" >> $env:GITHUB_ENV
       - name: Verify runtime and all included models
         run: |
           $state = Get-Content "$env:APP_ROOT\.flake-searcher\install-state.json" -Raw | ConvertFrom-Json
@@ -61,15 +79,17 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Set-Location $env:APP_ROOT
           $flags = @('--verify')
-          if ('${{ matrix.build }}' -eq 'v0.3.0') { $flags += @('--release', 'v0.3.0') }
+          if ($env:TEST_TAG) { $flags += @('--release', $env:TEST_TAG) }
           & $env:CONDA_PYTHON_EXE deploy_flake_searcher.py @flags
       - name: Open native Windows Qt and run two detectors
         env:
           QT_QPA_PLATFORM: windows
         run: |
-          if ('${{ matrix.build }}' -eq 'v0.3.0') {
+          if ($env:TEST_TAG) {
             $env:HTTPS_PROXY = 'http://127.0.0.1:1'
-            & '.\deploy\Check Windows.cmd' --no-pause
+            $check = "$env:RUNNER_TEMP\Lab PC\deploy\Check Windows.cmd"
+            if (!(Test-Path $check)) { $check = '.\deploy\Check Windows.cmd' }
+            & $check --no-pause
           } else {
             & $env:APP_PYTHON -I deploy/windows_check.py $env:APP_ROOT
           }

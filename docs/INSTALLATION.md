@@ -83,10 +83,15 @@ screen-control APIs. Restart the launcher after changing permissions.
 The deployer does not install Arduino/USB serial drivers. Install the correct
 driver for the stage controller separately if no COM port appears.
 
-Meta currently recommends WSL for SAM2 on Windows. This project deliberately
-tests a native Windows CPU route with the optional CUDA extension disabled, but
-that full-profile route must still be validated on the microscope PC. Runtime
-setup and TensorFlow model loading use native Windows wheels from the lock.
+The [Windows workflow](../.github/workflows/windows.yml) checks installation,
+native Qt startup, model loading, guided training, simulated scans and CPU
+segmentation using a synthetic image on Windows Server 2022 x64. The runtime
+profile uses native TensorFlow wheels without CUDA. SAM2 is only needed for
+manual collection in the full profile.
+
+For the lab PC, close the app and run **Check Windows.cmd** in the extracted
+deploy folder. Check the live image, display scaling, COM port and stage
+separately on the microscope. See the [lab checklist](../deploy/README.md#check-a-windows-installation).
 
 After setup, the deployer prints the exact `flake-searcher` interpreter path.
 In VS Code press **Ctrl+Shift+P**, choose **Python: Select Interpreter**, and
