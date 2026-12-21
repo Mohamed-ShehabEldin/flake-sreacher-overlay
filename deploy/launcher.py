@@ -209,9 +209,26 @@ def run(args):
         os.replace(tmp.name, current)
 
 
+def source_start(folder):
+    """Launch the extracted source tree without switching the installed release."""
+    script = folder / "deploy_flake_searcher.py"
+    if not script.is_file():
+        raise ValueError("Extract the whole project ZIP first.")
+    command = [sys.executable, "-u", str(script)]
+    state = folder / ".flake-searcher/install-state.json"
+    config = json.loads(state.read_text()) if state.exists() else {}
+    prefix = Path(config.get("environment_prefix", ""))
+    interpreter = prefix / ("python.exe" if os.name == "nt" else "bin/python")
+    if not (config.get("environment") == "flake-searcher" and prefix.is_absolute()
+            and prefix.name == "flake-searcher" and interpreter.is_file()):
+        subprocess.run(command + ["--setup", "runtime"], cwd=folder, check=True)
+    subprocess.run(command + ["--launch"], cwd=folder, check=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     versions = parser.add_mutually_exclusive_group()
+    versions.add_argument("--source", action="store_true", help="launch the extracted source preview")
     versions.add_argument("--version", help="install or reopen an exact tag, e.g. v0.3.0")
     versions.add_argument("--latest", action="store_true", help="switch to the latest stable release")
     versions.add_argument("--check", action="store_true", help="check the installed Windows release offline")
@@ -224,7 +241,9 @@ def main(argv=None):
     try:
         if sys.version_info < (3, 10):
             raise ValueError("Run this file using Miniconda with Python 3.10 or later.")
-        if args.check:
+        if args.source:
+            source_start(Path(__file__).resolve().parents[1])
+        elif args.check:
             check_installed()
         else:
             run(args)

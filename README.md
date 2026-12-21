@@ -6,6 +6,14 @@ also train a detector locally or scan with an Arduino-controlled X/Y stage.
 > Before moving the stage, clear its path and keep the physical power
 > disconnect within reach.
 
+## Try the latest source preview
+
+For [Smart scan and calibrated contours](docs/SMART_SCAN.md), extract the
+[whole main ZIP](https://github.com/Mohamed-ShehabEldin/flake-sreacher-overlay/archive/refs/heads/main.zip)
+and double-click **Start Flake Searcher Preview.cmd** on Windows with
+Miniconda installed. This uses the source environment. The release launcher
+below continues to open the published release.
+
 ## Install on a lab PC
 
 On **Windows 10/11 x64**, setup needs internet and about **5 GB** of free space.
